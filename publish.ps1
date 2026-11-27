@@ -20,6 +20,7 @@ if (-not (Test-Path (Join-Path $dist 'engine\sing-box.exe'))) { throw 'engine\si
 
 if ($Zip) {
     Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.md') $dist
+    Copy-Item (Join-Path $root 'LICENSE') $dist
     Copy-Item (Join-Path $root 'src\Access\Assets\Fonts\OFL.txt') (Join-Path $dist 'LICENSE.Geist-fonts.txt')
     $version = ([xml](Get-Content $project -Raw)).SelectSingleNode('//Version').InnerText
     $archive = Join-Path $root "artifacts\Access-$version-win-x64.zip"

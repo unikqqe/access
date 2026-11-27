@@ -113,3 +113,7 @@ dotnet test tests\Access.Tests
 Without the engine in `engine\`, the app still compiles with `dotnet build`, but it can't connect, Troubleshoot → Diagnostics shows the engine as missing, and `publish.ps1` stops with an error.
 
 To debug with a clean profile, set `ACCESS_DATA_DIR` to another folder before starting Access, for example `$env:ACCESS_DATA_DIR="C:\temp\access-test"`. Access then keeps its session, settings and logs there and ignores the normal profile, including a tunnel that is already running.
+
+## License
+
+Access is licensed under the [GNU General Public License v3.0 or later](LICENSE). It comes with no warranty. Bundled third-party components keep their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
