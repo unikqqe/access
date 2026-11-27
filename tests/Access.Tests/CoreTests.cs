@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using Access.Core.Storage;
+using Access.Core.Tunnel;
+using Access.Core.Windscribe;
+
+namespace Access.Tests;
+
+public class SigningTests
+{
+    [Fact]
+    public void ClientAuthHash_is_md5_of_salt_plus_time()
+    {
+        // md5("952b4412f002315aa50751032fcaab03" + "1700000000")
+        var expected = Convert.ToHexString(System.Security.Cryptography.MD5.HashData(
+            System.Text.Encoding.UTF8.GetBytes("952b4412f002315aa50751032fcaab031700000000"))).ToLowerInvariant();
+        Assert.Equal(expected, WindscribeApi.ClientAuthHash(1700000000));
+        Assert.Equal(32, expected.Length);
+    }
+
+    [Fact]
+    public void SignedPath_adds_hash_only_when_unauthenticated()
+    {
+        var unauth = WindscribeApi.SignedPath("Session", 123, authenticated: false);
+        var auth = WindscribeApi.SignedPath("ServerCredentials", 123, authenticated: true);
+        Assert.StartsWith("Session?platform=chrome&time=123&client_auth_hash=", unauth);
+        Assert.Equal("ServerCredentials?platform=chrome&time=123", auth);
+    }
+
+    [Fact]
+    public void SecureTokenSignature_handles_null_token()
+    {
+        Assert.Equal(WindscribeApi.SecureTokenSignature(""), WindscribeApi.SecureTokenSignature(null));
+        Assert.Equal(64, WindscribeApi.SecureTokenSignature("abc").Length);
+    }
+}
+
+public class ParsingTests
+{
+    [Fact]
+    public void ServerCredentials_are_base64_decoded()
+    {
+        var c = ProxyCredentials.FromApi(JsonNode.Parse("""{"username":"dXNlcg==","password":"cGFzcw=="}"""));
+        Assert.Equal("user", c.Username);
+        Assert.Equal("pass", c.Password);
+    }
+
+    [Fact]
+    public void ServerList_parses_locations_and_skips_empty_groups()
+    {
+        var json = JsonNode.Parse("""
+        [
+          {"id":7,"name":"Canada East","country_code":"CA","premium_only":0,"groups":[
+            {"id":71,"city":"Montreal","nick":"Expo 67","pro":0,"gps":"45.5,-73.5","hosts":[{"hostname":"ca-001.totallyacdn.com","weight":1},{"hostname":"ca-002.totallyacdn.com"}]},
+            {"id":72,"city":"Toronto","nick":"Comfort Zone","pro":1,"hosts":[]}
+          ]},
+          {"id":8,"name":"Atlantis","country_code":"AQ","groups":[]}
+        ]
+        """);
+        var locs = ServerListParser.Parse(json);
+        var ca = Assert.Single(locs);
+        var dc = Assert.Single(ca.DataCenters);
+        Assert.Equal("Montreal – Expo 67", dc.DisplayName);
+        Assert.Equal(2, dc.Hosts.Count);
+    }
+
+    [Fact]
+    public void Session_parses_strings_and_numbers()
+    {
+        var s = SessionInfo.FromJson(JsonNode.Parse("""{"session_auth_hash":"h","username":"u","is_premium":"1","loc_hash":"lh","traffic_used":"1024","traffic_max":-1}"""));
+        Assert.True(s.IsPremium);
+        Assert.Equal(1024, s.TrafficUsed);
+        Assert.True(s.Unlimited);
+    }
+
+    [Fact]
+    public void AuthToken_detects_captcha()
+    {
+        var r = AuthTokenResult.FromJson(JsonNode.Parse("""{"token":"t","captcha":{"top":40,"background":"AA==","slider":"AA=="}}"""));
+        Assert.Equal("t", r.Token);
+        Assert.Equal(40, r.Captcha!.Top);
+        Assert.Null(AuthTokenResult.FromJson(JsonNode.Parse("""{"token":"t"}""")).Captcha);
+    }
+}
+
+public class SecretStoreTests
+{
+    [Fact]
+    public void Dpapi_round_trip()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"access-test-{Guid.NewGuid():N}.bin");
+        try
+        {
+            var store = new SecretStore(path);
+            var s = new StoredSecrets("me", "hash", "pu", "pp");
+            store.Save(s);
+            Assert.DoesNotContain("SessionAuthHash", File.ReadAllText(path)); // encrypted, not plaintext JSON
+            Assert.Equal(s, store.Load());
+            store.Clear();
+            Assert.Null(store.Load());
+        }
+        finally { File.Delete(path); }
+    }
+}
+
+public class SingBoxConfigTests
+{
+    static SingBoxOptions Opts(TunnelMode mode, int hosts) => new()
+    {
+        Hosts = Enumerable.Range(1, hosts).Select(i => new ResolvedHost($"h{i}.totallyacdn.com", $"203.0.113.{i}")).ToList(),
+        Credentials = new ProxyCredentials("u", "p"),
+        Mode = mode,
+        ClashApiPort = mode == TunnelMode.FullTun ? 29090 : 0,
+        ClashApiSecret = "s",
+    };
+
+    [Fact]
+    public void Full_config_has_killswitch_shape()
+    {
+        var n = SingBoxConfig.BuildNode(Opts(TunnelMode.FullTun, 2));
+        var tun = n["inbounds"]![0]!;
+        Assert.Equal("tun", tun["type"]!.GetValue<string>());
+        Assert.True(tun["strict_route"]!.GetValue<bool>());
+        Assert.Equal("proxy", n["route"]!["final"]!.GetValue<string>());
+        var urltest = n["outbounds"]!.AsArray().Single(o => o!["type"]!.GetValue<string>() == "urltest");
+        Assert.DoesNotContain("direct", urltest!["outbounds"]!.AsArray().Select(x => x!.GetValue<string>()));
+        Assert.Contains(n["route"]!["rules"]!.AsArray(), r => r!["network"]?.GetValue<string>() == "udp" && r["action"]!.GetValue<string>() == "reject");
+        var http = n["outbounds"]![0]!;
+        Assert.Equal("h1.totallyacdn.com", http["tls"]!["server_name"]!.GetValue<string>());
+        Assert.Equal("203.0.113.1", http["server"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(TunnelMode.FullTun, 1)]
+    [InlineData(TunnelMode.FullTun, 3)]
+    [InlineData(TunnelMode.ProbeOnly, 1)]
+    [InlineData(TunnelMode.ProbeOnly, 2)]
+    public void Generated_config_passes_singbox_check(TunnelMode mode, int hosts)
+    {
+        var exe = Path.Combine(RepoRoot(), "engine", "sing-box.exe");
+        Assert.True(File.Exists(exe), "engine/sing-box.exe missing");
+        var path = Path.Combine(Path.GetTempPath(), $"access-cfg-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, SingBoxConfig.Build(Opts(mode, hosts)));
+            var p = Process.Start(new ProcessStartInfo(exe, $"check -c \"{path}\"")
+            { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true })!;
+            var err = p.StandardError.ReadToEnd() + p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            Assert.True(p.ExitCode == 0, err);
+            Assert.DoesNotContain("deprecated", err, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { File.Delete(path); }
+    }
+
+    static string RepoRoot()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d != null && !File.Exists(Path.Combine(d.FullName, "Access.sln"))) d = d.Parent;
+        return d!.FullName;
+    }
+}

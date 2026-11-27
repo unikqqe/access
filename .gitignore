@@ -1,0 +1,53 @@
+# Build output
+bin/
+obj/
+dist/
+publish/
+artifacts/
+*.pdb
+*.nupkg
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userprefs
+*.DotSettings.user
+
+# Test output
+TestResults/
+coverage/
+*.coverage
+*.trx
+
+# Secrets and local data -- never commit these
+secrets.bin
+settings.json
+api-domain.txt
+.env
+.env.*
+*.pfx
+*.snk
+*.pem
+*.key
+*.ovpn
+
+# Logs and runtime files
+*.log
+run/
+
+# Third-party engine binaries (GPL-3.0, see THIRD-PARTY-NOTICES.md).
+# Download them into engine/ instead of committing them.
+engine/*.exe
+engine/*.dll
+!engine/LICENSE
+
+# OS junk
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Unrelated scratch folder, not part of Access
+pdf-review/

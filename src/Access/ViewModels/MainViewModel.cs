@@ -1,0 +1,363 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Data;
+using Access.Core.Storage;
+using Access.Core.Tunnel;
+using Access.Core.Windscribe;
+
+namespace Access.ViewModels;
+
+public sealed class MainViewModel : Observable, IDisposable
+{
+    readonly WindscribeApi _api = new(domainCachePath: Path.Combine(AppPaths.DataDir, "api-domain.txt"));
+    readonly SecretStore _secrets = new();
+    readonly TunnelController _tunnel;
+    readonly StringBuilder _log = new();
+    readonly string _settingsPath = Path.Combine(AppPaths.DataDir, "settings.json");
+
+    StoredSecrets? _stored;
+    SessionInfo? _session;
+    // Held in memory only while a captcha is being solved; never written anywhere.
+    (string User, string Pass, string? Token)? _pendingLogin;
+
+    // ---------- bindable state ----------
+    bool _signedIn, _busy, _edgeWarning, _showLog;
+    string _username = "", _signInError = "", _statusText = "Disconnected", _exitText = "", _upText = "", _downText = "",
+           _accountText = "", _filter = "", _banner = "";
+    CaptchaChallenge? _captcha;
+    TunnelStatus _status = TunnelStatus.Disconnected;
+    DataCenterItem? _selected;
+
+    public ObservableCollection<LocationItem> Locations { get; } = new();
+    public ICollectionView LocationsView { get; }
+
+    public bool SignedIn { get => _signedIn; set => Set(ref _signedIn, value); }
+    public bool Busy { get => _busy; set => Set(ref _busy, value); }
+    public string Username { get => _username; set => Set(ref _username, value); }
+    public string SignInError { get => _signInError; set => Set(ref _signInError, value); }
+    public CaptchaChallenge? Captcha { get => _captcha; set { Set(ref _captcha, value); OnPropertyChanged(nameof(CaptchaVisible)); } }
+    public bool CaptchaVisible => Captcha != null;
+
+    public TunnelStatus Status
+    {
+        get => _status;
+        set
+        {
+            if (!Set(ref _status, value)) return;
+            OnPropertyChanged(nameof(IsActive));
+            OnPropertyChanged(nameof(ConnectButtonText));
+            OnPropertyChanged(nameof(StatusLevel));
+        }
+    }
+    /// <summary>Tunnel is up or being brought up (kill switch engaged).</summary>
+    public bool IsActive => Status is TunnelStatus.Connected or TunnelStatus.Connecting or TunnelStatus.Reconnecting or TunnelStatus.NotProtected;
+    public string ConnectButtonText => IsActive ? "Disconnect" : "Connect";
+    /// <summary>0 off, 1 working, 2 connected, 3 blocked/problem, 4 NOT protected.</summary>
+    public int StatusLevel => Status switch
+    {
+        TunnelStatus.Connected => 2,
+        TunnelStatus.Connecting or TunnelStatus.Disconnecting => 1,
+        TunnelStatus.Reconnecting or TunnelStatus.Error => 3,
+        TunnelStatus.NotProtected => 4,
+        _ => 0,
+    };
+    public string StatusText { get => _statusText; set => Set(ref _statusText, value); }
+    public string ExitText { get => _exitText; set => Set(ref _exitText, value); }
+    public string UpText { get => _upText; set => Set(ref _upText, value); }
+    public string DownText { get => _downText; set => Set(ref _downText, value); }
+    public string AccountText { get => _accountText; set => Set(ref _accountText, value); }
+    public bool EdgeWarning { get => _edgeWarning; set => Set(ref _edgeWarning, value); }
+    public string Banner { get => _banner; set => Set(ref _banner, value); }
+    public bool ShowLog { get => _showLog; set => Set(ref _showLog, value); }
+    public string LogText { get { lock (_log) return _log.ToString(); } }
+
+    public string Filter
+    {
+        get => _filter;
+        set { if (Set(ref _filter, value)) LocationsView.Refresh(); }
+    }
+
+    public DataCenterItem? Selected
+    {
+        get => _selected;
+        set { if (Set(ref _selected, value)) OnPropertyChanged(nameof(SelectedText)); }
+    }
+    public string SelectedText => Selected == null ? "Pick a location" : $"{Selected.Parent.Flag}  {Selected.Parent.Name} – {Selected.Name}";
+
+    // ---------- commands ----------
+    public RelayCommand SignInCommand { get; }
+    public RelayCommand ToggleConnectCommand { get; }
+    public RelayCommand RefreshPingsCommand { get; }
+    public RelayCommand SignOutCommand { get; }
+    public RelayCommand ResetNetworkCommand { get; }
+    public RelayCommand ToggleLogCommand { get; }
+    public RelayCommand CancelCaptchaCommand { get; }
+    public RelayCommand OpenLogFolderCommand { get; }
+
+    public MainViewModel()
+    {
+        var engine = Path.Combine(AppContext.BaseDirectory, "engine", "sing-box.exe");
+        _tunnel = new TunnelController(engine);
+        _tunnel.Log += AppendLog;
+        _tunnel.StatusChanged += (s, m) => Ui(() => { Status = s; if (m != null) StatusText = m; if (s == TunnelStatus.Connected) _ = RefreshExitAsync(); if (s == TunnelStatus.Disconnected) { ExitText = ""; UpText = DownText = ""; EdgeWarning = false; } });
+        _tunnel.Traffic += t => Ui(() =>
+        {
+            UpText = $"↑ {Rate(t.UploadPerSec)}   ({Size(t.UploadTotal)})";
+            DownText = $"↓ {Rate(t.DownloadPerSec)}   ({Size(t.DownloadTotal)})";
+        });
+        _tunnel.EdgeDoubleProxy += on => Ui(() => EdgeWarning = on);
+
+        LocationsView = CollectionViewSource.GetDefaultView(Locations);
+        LocationsView.Filter = o => o is LocationItem l && (Filter.Length == 0
+            || l.Name.Contains(Filter, StringComparison.OrdinalIgnoreCase)
+            || l.CountryCode.Equals(Filter, StringComparison.OrdinalIgnoreCase)
+            || l.DataCenters.Any(d => d.Name.Contains(Filter, StringComparison.OrdinalIgnoreCase)));
+
+        SignInCommand = new RelayCommand(p => SignInAsync(p as string ?? ""), _ => !Busy);
+        ToggleConnectCommand = new RelayCommand(_ => ToggleConnectAsync(), _ => SignedIn && (IsActive || Selected != null) && Status != TunnelStatus.Disconnecting);
+        RefreshPingsCommand = new RelayCommand(_ => MeasurePingsAsync());
+        SignOutCommand = new RelayCommand(_ => SignOutAsync());
+        ResetNetworkCommand = new RelayCommand(_ => ResetNetworkAsync());
+        ToggleLogCommand = new RelayCommand(() => { ShowLog = !ShowLog; OnPropertyChanged(nameof(LogText)); });
+        CancelCaptchaCommand = new RelayCommand(() => { Captcha = null; _pendingLogin = null; Busy = false; });
+        OpenLogFolderCommand = new RelayCommand(() => Process.Start("explorer.exe", Path.GetDirectoryName(_tunnel.LogPath)!));
+    }
+
+    // ---------- startup ----------
+
+    public async Task InitializeAsync()
+    {
+        AppendLog($"Access started (admin: {IsAdmin()}).");
+        _stored = _secrets.Load();
+        if (_stored == null)
+        {
+            // A tunnel may still be running from before (e.g. secrets cleared). Don't leave the user stuck.
+            if (_tunnel.HasOrphanedEngine() && MessageBox.Show(
+                    "A tunnel from an earlier session is still running, so traffic is still going through Windscribe (or blocked).\n\nStop it now and restore your normal connection?",
+                    "Access", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                await _tunnel.StopOrphanedEngineAsync();
+            return;
+        }
+        Username = _stored.Username;
+        SignedIn = true;
+        var creds = new ProxyCredentials(_stored.ProxyUsername, _stored.ProxyPassword);
+        if (_tunnel.TryReattach(creds))
+            Banner = "The tunnel was still running from last time, so you stayed protected. Disconnect to restore normal internet.";
+        await LoadAccountAsync();
+    }
+
+    async Task LoadAccountAsync()
+    {
+        try
+        {
+            Busy = true;
+            _session = await _api.GetSessionAsync(_stored!.SessionAuthHash);
+            UpdateAccountText();
+            var locs = await _api.GetServerListAsync(_session);
+            Locations.Clear();
+            foreach (var l in locs) Locations.Add(new LocationItem(l));
+            _tunnel.KnownProxyHosts = locs.SelectMany(l => l.DataCenters).SelectMany(d => d.Hosts).Select(h => h.Hostname)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            RestoreSelection();
+            AppendLog($"Loaded {locs.Count} locations.");
+            _ = MeasurePingsAsync();
+        }
+        catch (WindscribeApiException ex) when (IsSessionInvalid(ex))
+        {
+            AppendLog("Session expired: " + ex.Message);
+            if (!IsActive) { _secrets.Clear(); SignedIn = false; SignInError = "Your session expired. Please sign in again."; }
+        }
+        catch (Exception ex) { AppendLog("Could not load account/servers: " + ex.Message); Banner = "Couldn't reach Windscribe: " + ex.Message; }
+        finally { Busy = false; }
+    }
+
+    static bool IsSessionInvalid(WindscribeApiException ex) =>
+        ex.ErrorCode is "701" or "702" || ex.Message.Contains("session", StringComparison.OrdinalIgnoreCase) && ex.Message.Contains("invalid", StringComparison.OrdinalIgnoreCase);
+
+    // ---------- sign in ----------
+
+    async Task SignInAsync(string password)
+    {
+        SignInError = "";
+        if (string.IsNullOrWhiteSpace(Username) || password.Length == 0) { SignInError = "Enter your Windscribe username and password."; return; }
+        Busy = true;
+        try
+        {
+            var tok = await _api.RequestAuthTokenAsync(Username.Trim(), password);
+            if (tok.Captcha != null)
+            {
+                _pendingLogin = (Username.Trim(), password, tok.Token);
+                Captcha = tok.Captcha; // the window shows the puzzle; the user drags it
+                return;              // stays Busy until the captcha is submitted or cancelled
+            }
+            await FinishSignInAsync(Username.Trim(), password, tok.Token, null, null);
+        }
+        catch (Exception ex) { SignInError = ex.Message; Busy = false; }
+    }
+
+    /// <summary>Called by the captcha control when the user releases the slider.</summary>
+    public async Task SubmitCaptchaAsync(int solution, CaptchaTrail trail)
+    {
+        if (_pendingLogin is not { } p) return;
+        Captcha = null;
+        try { await FinishSignInAsync(p.User, p.Pass, p.Token, solution, trail); }
+        catch (Exception ex) { SignInError = ex.Message + " — try again."; Busy = false; }
+        finally { _pendingLogin = null; }
+    }
+
+    async Task FinishSignInAsync(string user, string pass, string? token, int? solution, CaptchaTrail? trail)
+    {
+        try
+        {
+            var session = await _api.CreateSessionAsync(user, pass, token, solution, trail);
+            if (string.IsNullOrEmpty(session.SessionAuthHash)) throw new WindscribeApiException("Sign-in returned no session.");
+            var creds = await _api.GetServerCredentialsAsync(session.SessionAuthHash);
+            _stored = new StoredSecrets(session.Username.Length > 0 ? session.Username : user, session.SessionAuthHash, creds.Username, creds.Password);
+            _secrets.Save(_stored);
+            _session = session;
+            SignedIn = true;
+            AppendLog($"Signed in as {_stored.Username}.");
+            await LoadAccountAsync();
+        }
+        finally { Busy = false; }
+    }
+
+    async Task SignOutAsync()
+    {
+        if (IsActive) await _tunnel.DisconnectAsync();
+        if (_stored != null) await _api.DeleteSessionAsync(_stored.SessionAuthHash);
+        _secrets.Clear();
+        _stored = null; _session = null;
+        Locations.Clear();
+        SignedIn = false;
+        AppendLog("Signed out.");
+    }
+
+    // ---------- connect ----------
+
+    async Task ToggleConnectAsync()
+    {
+        Banner = "";
+        if (IsActive) { await _tunnel.DisconnectAsync(); return; }
+        if (Selected == null || _stored == null) return;
+        try
+        {
+            // Refresh proxy credentials (they can rotate); fall back to the saved ones offline.
+            var creds = new ProxyCredentials(_stored.ProxyUsername, _stored.ProxyPassword);
+            try
+            {
+                var fresh = await _api.GetServerCredentialsAsync(_stored.SessionAuthHash);
+                if (fresh != creds) { creds = fresh; _stored = _stored with { ProxyUsername = fresh.Username, ProxyPassword = fresh.Password }; _secrets.Save(_stored); }
+            }
+            catch (Exception ex) { AppendLog("Using saved proxy credentials (" + ex.Message + ")"); }
+
+            var dc = Selected;
+            SaveSelection(dc.Model.Id);
+            var hosts = dc.Model.Hosts.OrderByDescending(h => h.Weight).Select(h => h.Hostname).Take(4).ToList();
+            await _tunnel.ConnectAsync(new ConnectTarget(dc.Parent.Name, dc.Parent.CountryCode, dc.Model.Id, dc.Name, hosts), creds);
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Connect failed: " + ex.Message);
+            await _tunnel.DisconnectAsync();
+            Status = TunnelStatus.Error;
+            StatusText = "Couldn't connect";
+            Banner = ex.Message;
+        }
+    }
+
+    async Task RefreshExitAsync()
+    {
+        ExitText = "Checking your public IP…";
+        var info = await _tunnel.GetExitInfoAsync();
+        ExitText = info == null ? "Public IP: couldn't check" : $"Public IP {info.Ip}  ·  {string.Join(", ", new[] { info.City, info.Country }.Where(s => !string.IsNullOrEmpty(s)))}";
+        if (_stored != null && _session != null)
+            try { _session = await _api.GetSessionAsync(_stored.SessionAuthHash); UpdateAccountText(); } catch { }
+    }
+
+    async Task ResetNetworkAsync()
+    {
+        await _tunnel.DisconnectAsync();
+        try { Process.Start(new ProcessStartInfo("ipconfig", "/flushdns") { CreateNoWindow = true, UseShellExecute = false })?.WaitForExit(5000); } catch { }
+        Banner = "Tunnel stopped and DNS cache flushed. Your normal connection is back.";
+        AppendLog("Network reset.");
+    }
+
+    // ---------- pings ----------
+
+    async Task MeasurePingsAsync()
+    {
+        var all = Locations.SelectMany(l => l.DataCenters).ToList();
+        foreach (var d in all) d.Measuring = true;
+        using var gate = new SemaphoreSlim(16);
+        await Task.WhenAll(all.Select(async d =>
+        {
+            await gate.WaitAsync();
+            try { d.PingMs = await LatencyProbe.MeasureBestAsync(d.Model.Hosts.Select(h => h.Hostname)); }
+            finally { gate.Release(); Ui(() => d.Measuring = false); }
+        }));
+        AppendLog($"Latency measured for {all.Count(d => d.PingMs.HasValue)}/{all.Count} data centers.");
+    }
+
+    // ---------- helpers ----------
+
+    void UpdateAccountText()
+    {
+        if (_session == null) return;
+        AccountText = _session.Unlimited
+            ? $"{_session.Username} · Pro · {Size(_session.TrafficUsed)} used this month (unlimited)"
+            : $"{_session.Username} · {(_session.IsPremium ? "Pro" : "Free")} · {Size(_session.TrafficUsed)} of {Size(_session.TrafficMax)} used this month";
+    }
+
+    void RestoreSelection()
+    {
+        try
+        {
+            var id = File.Exists(_settingsPath) ? JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(_settingsPath))?.GetValueOrDefault("lastDataCenter") : null;
+            var match = Locations.SelectMany(l => l.DataCenters).FirstOrDefault(d => d.Model.Id == (id ?? _tunnel.CurrentTarget?.DataCenterId));
+            if (match != null) { Selected = match; match.Parent.IsExpanded = true; }
+        }
+        catch { }
+    }
+
+    void SaveSelection(int id)
+    {
+        try { Directory.CreateDirectory(AppPaths.DataDir); File.WriteAllText(_settingsPath, JsonSerializer.Serialize(new Dictionary<string, int> { ["lastDataCenter"] = id })); }
+        catch { }
+    }
+
+    void AppendLog(string line)
+    {
+        lock (_log)
+        {
+            _log.Append(DateTime.Now.ToString("HH:mm:ss  ")).AppendLine(line);
+            if (_log.Length > 40_000) _log.Remove(0, _log.Length - 30_000);
+        }
+        Ui(() => OnPropertyChanged(nameof(LogText)));
+    }
+
+    public string EngineLogTail => _tunnel.TailLog(60);
+
+    static void Ui(Action a)
+    {
+        var d = Application.Current?.Dispatcher;
+        if (d == null || d.CheckAccess()) a(); else d.BeginInvoke(a);
+    }
+
+    static bool IsAdmin() =>
+        new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+
+    static string Size(long b) => b < 0 ? "?" : b < 1024 * 1024 ? $"{b / 1024d:0} KB" : b < 1024L * 1024 * 1024 ? $"{b / 1048576d:0.0} MB" : $"{b / 1073741824d:0.00} GB";
+    static string Rate(long bps) => bps < 1024 * 1024 ? $"{bps / 1024d:0} KB/s" : $"{bps / 1048576d:0.0} MB/s";
+
+    /// <summary>For the close prompt.</summary>
+    public Task DisconnectAsync() => _tunnel.DisconnectAsync();
+
+    public void Dispose() { _tunnel.Dispose(); _api.Dispose(); }
+}
