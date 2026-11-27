@@ -1,19 +1,34 @@
 # Builds the portable app into .\dist and puts a shortcut on the desktop.
 # Usage:  .\publish.ps1            (add -NoShortcut to skip the desktop shortcut)
-param([switch]$NoShortcut)
+#         .\publish.ps1 -Zip       (build the release zip in .\artifacts; leaves .\dist alone)
+param([switch]$NoShortcut, [switch]$Zip)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+$project = Join-Path $root 'src\Access\Access.csproj'
 $dist = Join-Path $root 'dist'
+if ($Zip) { $dist = Join-Path $root 'artifacts\Access' }
 
-if (Get-Process Access -ErrorAction SilentlyContinue) { throw 'Close Access before publishing.' }
+if (-not $Zip -and (Get-Process Access -ErrorAction SilentlyContinue)) { throw 'Close Access before publishing.' }
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 
-dotnet publish (Join-Path $root 'src\Access\Access.csproj') -c Release -r win-x64 --self-contained true `
+dotnet publish $project -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o $dist
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
 Copy-Item (Join-Path $root 'README.md') $dist
 if (-not (Test-Path (Join-Path $dist 'engine\sing-box.exe'))) { throw 'engine\sing-box.exe missing from dist' }
+
+if ($Zip) {
+    Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.md') $dist
+    Copy-Item (Join-Path $root 'src\Access\Assets\Fonts\OFL.txt') (Join-Path $dist 'LICENSE.Geist-fonts.txt')
+    $version = ([xml](Get-Content $project -Raw)).SelectSingleNode('//Version').InnerText
+    $archive = Join-Path $root "artifacts\Access-$version-win-x64.zip"
+    if (Test-Path $archive) { Remove-Item $archive }
+    Compress-Archive -Path $dist -DestinationPath $archive
+    Write-Host "Done: $archive"
+    Write-Host "SHA-256: $((Get-FileHash $archive).Hash)"
+    return
+}
 
 if (-not $NoShortcut) {
     $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Access.lnk'

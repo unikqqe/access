@@ -12,12 +12,12 @@ to create the TUN adapter and route traffic.
 - Source code: <https://github.com/SagerNet/sing-box> (tag `v1.14.4`)
 - Copyright (C) 2022 nekohasekai
 
-The sing-box binaries (`engine/sing-box.exe`, `engine/libcronet.dll`) are **not** stored in this
-repository. To build Access, download the official Windows amd64 release of sing-box 1.14.4 from
-<https://github.com/SagerNet/sing-box/releases> and copy `sing-box.exe` and `libcronet.dll` into `engine/`.
+The sing-box binary (`engine/sing-box.exe`) is **not** stored in this repository, but the release zip
+includes it. To build Access, download the official Windows amd64 release of sing-box 1.14.4 from
+<https://github.com/SagerNet/sing-box/releases> and copy `sing-box.exe` into `engine/`.
 Verify the download against the checksum published with the release.
 
-If you distribute a build of Access that includes these binaries, you must also provide the
+If you distribute a build of Access that includes this binary, you must also provide the
 corresponding sing-box source (the link above satisfies this when the version matches) and
 keep `engine/LICENSE` with the binary. Access copies it as `engine/LICENSE.sing-box.txt`.
 
