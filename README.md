@@ -10,7 +10,7 @@ Routes your **whole PC** through the same Windscribe servers the Windscribe brow
 | --- | --- |
 | ![Sign-in screen](docs/screenshots/sign-in.png) | ![Server list with ping times, ready to connect](docs/screenshots/ready.png) |
 
-*The screenshots use sample data: the account, ping times, IP address and traffic figures are not real.*
+*⚠️ Access is a vibecoded prototype intended purely for personal use. Please report issues and I'll try fixing them.*
 
 ## Why use Access
 
