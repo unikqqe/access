@@ -12,6 +12,17 @@ Routes your **whole PC** through the same Windscribe servers the Windscribe brow
 
 *The screenshots use sample data: the account, ping times, IP address and traffic figures are not real.*
 
+## Why use Access
+
+In some countries, the Windscribe browser extension works fine but the Windscribe desktop app doesn't connect. The difference is in how they connect:
+
+- **The desktop app** uses VPN protocols. Some networks block them.
+- **The extension** sends traffic through HTTPS proxy servers on port 443, the port secure websites use, so it can work where those VPN protocols are blocked. But it only covers the browser it's installed in. Your other apps still use your normal, restricted connection.
+
+Access fills that gap. It connects through the same kind of servers as the extension, but for your **whole PC**: other browsers, Store apps, command-line tools and launchers, with no proxy settings to change in each one.
+
+Use it if the extension works for you, the desktop app doesn't, and you need more than your browser. It can't promise to work on every network, and it carries TCP only, so apps that need UDP, such as many games and voice or video calls, may not work (see [What it covers](#what-it-covers)). If the Windscribe desktop app already works for you, use that.
+
 ## Install
 
 You need a Windscribe account and an account on the PC that can approve the admin prompt. You don't need to install .NET or anything else.
