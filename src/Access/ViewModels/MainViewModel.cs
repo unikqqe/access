@@ -9,6 +9,7 @@ using System.Windows.Data;
 using Access.Core.Storage;
 using Access.Core.Tunnel;
 using Access.Core.Windscribe;
+using Access.Diagnostics;
 
 namespace Access.ViewModels;
 
@@ -17,7 +18,6 @@ public sealed class MainViewModel : Observable, IDisposable
     readonly WindscribeApi _api = new(domainCachePath: Path.Combine(AppPaths.DataDir, "api-domain.txt"));
     readonly SecretStore _secrets = new();
     readonly TunnelController _tunnel;
-    readonly StringBuilder _log = new();
     readonly string _settingsPath = Path.Combine(AppPaths.DataDir, "settings.json");
 
     StoredSecrets? _stored;
@@ -26,9 +26,11 @@ public sealed class MainViewModel : Observable, IDisposable
     (string User, string Pass, string? Token)? _pendingLogin;
 
     // ---------- bindable state ----------
-    bool _signedIn, _busy, _edgeWarning, _showLog;
+    bool _signedIn, _busy, _edgeWarning, _showLog, _bannerIsError, _noMatches;
+    int _troubleshootTab;
     string _username = "", _signInError = "", _statusText = "Disconnected", _exitText = "", _upText = "", _downText = "",
-           _accountText = "", _filter = "", _banner = "";
+           _accountText = "", _filter = "", _banner = "", _lastError = "", _diagnosticsText = "", _engineLogText = "";
+    string? _engineVersion;
     CaptchaChallenge? _captcha;
     TunnelStatus _status = TunnelStatus.Disconnected;
     DataCenterItem? _selected;
@@ -52,8 +54,19 @@ public sealed class MainViewModel : Observable, IDisposable
             OnPropertyChanged(nameof(IsActive));
             OnPropertyChanged(nameof(ConnectButtonText));
             OnPropertyChanged(nameof(StatusLevel));
+            OnPropertyChanged(nameof(StatusTitle));
         }
     }
+    public string StatusTitle => Status switch
+    {
+        TunnelStatus.Connected => "Protected",
+        TunnelStatus.Connecting => "Connecting…",
+        TunnelStatus.Reconnecting => "Reconnecting — internet blocked",
+        TunnelStatus.NotProtected => "NOT PROTECTED",
+        TunnelStatus.Disconnecting => "Disconnecting…",
+        TunnelStatus.Error => "Couldn't connect",
+        _ => "Not connected",
+    };
     /// <summary>Tunnel is up or being brought up (kill switch engaged).</summary>
     public bool IsActive => Status is TunnelStatus.Connected or TunnelStatus.Connecting or TunnelStatus.Reconnecting or TunnelStatus.NotProtected;
     public string ConnectButtonText => IsActive ? "Disconnect" : "Connect";
@@ -72,22 +85,35 @@ public sealed class MainViewModel : Observable, IDisposable
     public string DownText { get => _downText; set => Set(ref _downText, value); }
     public string AccountText { get => _accountText; set => Set(ref _accountText, value); }
     public bool EdgeWarning { get => _edgeWarning; set => Set(ref _edgeWarning, value); }
-    public string Banner { get => _banner; set => Set(ref _banner, value); }
+    public string Banner { get => _banner; set { if (Set(ref _banner, value) && value.Length == 0) BannerIsError = false; } }
+    public bool BannerIsError { get => _bannerIsError; set => Set(ref _bannerIsError, value); }
+    /// <summary>The Troubleshoot panel (activity log, engine log, diagnostics) is open.</summary>
     public bool ShowLog { get => _showLog; set => Set(ref _showLog, value); }
-    public string LogText { get { lock (_log) return _log.ToString(); } }
+    /// <summary>0 activity, 1 engine log, 2 diagnostics.</summary>
+    public int TroubleshootTab { get => _troubleshootTab; set { if (Set(ref _troubleshootTab, value)) RefreshTroubleshoot(); } }
+    public string LogText => AppLog.Text;
+    public string EngineLogText { get => _engineLogText; private set => Set(ref _engineLogText, value); }
+    public string DiagnosticsText { get => _diagnosticsText; private set => Set(ref _diagnosticsText, value); }
+    /// <summary>Most recent error the user should know about (shown in diagnostics).</summary>
+    public string LastError { get => _lastError; set => Set(ref _lastError, value); }
+    public string VersionText => "Access " + App.Version;
+    public bool NoMatches { get => _noMatches; private set => Set(ref _noMatches, value); }
 
     public string Filter
     {
         get => _filter;
-        set { if (Set(ref _filter, value)) LocationsView.Refresh(); }
+        set { if (Set(ref _filter, value)) { LocationsView.Refresh(); UpdateNoMatches(); } }
     }
+    void UpdateNoMatches() => NoMatches = Locations.Count > 0 && LocationsView.IsEmpty;
 
     public DataCenterItem? Selected
     {
         get => _selected;
-        set { if (Set(ref _selected, value)) OnPropertyChanged(nameof(SelectedText)); }
+        set { if (Set(ref _selected, value)) { OnPropertyChanged(nameof(SelectedText)); OnPropertyChanged(nameof(SelectedCountry)); } }
     }
-    public string SelectedText => Selected == null ? "Pick a location" : $"{Selected.Parent.Flag}  {Selected.Parent.Name} – {Selected.Name}";
+    // Windows fonts have no flag glyphs, so the country code is shown as a badge instead of an emoji flag.
+    public string SelectedCountry => Selected?.Parent.CountryCode ?? "";
+    public string SelectedText => Selected == null ? "Pick a location on the right" : $"{Selected.Parent.Name} – {Selected.Name}";
 
     // ---------- commands ----------
     public RelayCommand SignInCommand { get; }
@@ -98,13 +124,18 @@ public sealed class MainViewModel : Observable, IDisposable
     public RelayCommand ToggleLogCommand { get; }
     public RelayCommand CancelCaptchaCommand { get; }
     public RelayCommand OpenLogFolderCommand { get; }
+    public RelayCommand CopyDiagnosticsCommand { get; }
+    public RelayCommand RefreshTroubleshootCommand { get; }
+    public RelayCommand DismissBannerCommand { get; }
 
     public MainViewModel()
     {
         var engine = Path.Combine(AppContext.BaseDirectory, "engine", "sing-box.exe");
         _tunnel = new TunnelController(engine);
         _tunnel.Log += AppendLog;
-        _tunnel.StatusChanged += (s, m) => Ui(() => { Status = s; if (m != null) StatusText = m; if (s == TunnelStatus.Connected) _ = RefreshExitAsync(); if (s == TunnelStatus.Disconnected) { ExitText = ""; UpText = DownText = ""; EdgeWarning = false; } });
+        AppLog.SetRedactor(RedactSecrets);
+        AppLog.Changed += () => Ui(() => OnPropertyChanged(nameof(LogText)));
+        _tunnel.StatusChanged += (s, m) => Ui(() => { if (ShowLog) RefreshTroubleshoot(); Status = s; if (m != null) StatusText = m; if (s == TunnelStatus.Connected) _ = RefreshExitAsync(); if (s == TunnelStatus.Disconnected) { ExitText = ""; UpText = DownText = ""; EdgeWarning = false; } });
         _tunnel.Traffic += t => Ui(() =>
         {
             UpText = $"↑ {Rate(t.UploadPerSec)}   ({Size(t.UploadTotal)})";
@@ -123,16 +154,19 @@ public sealed class MainViewModel : Observable, IDisposable
         RefreshPingsCommand = new RelayCommand(_ => MeasurePingsAsync());
         SignOutCommand = new RelayCommand(_ => SignOutAsync());
         ResetNetworkCommand = new RelayCommand(_ => ResetNetworkAsync());
-        ToggleLogCommand = new RelayCommand(() => { ShowLog = !ShowLog; OnPropertyChanged(nameof(LogText)); });
+        ToggleLogCommand = new RelayCommand(() => { ShowLog = !ShowLog; if (ShowLog) RefreshTroubleshoot(); });
         CancelCaptchaCommand = new RelayCommand(() => { Captcha = null; _pendingLogin = null; Busy = false; });
-        OpenLogFolderCommand = new RelayCommand(() => Process.Start("explorer.exe", Path.GetDirectoryName(_tunnel.LogPath)!));
+        OpenLogFolderCommand = new RelayCommand(() => { Directory.CreateDirectory(AppPaths.DataDir); Process.Start("explorer.exe", AppPaths.DataDir); });
+        CopyDiagnosticsCommand = new RelayCommand(_ => CopyDiagnosticsAsync());
+        RefreshTroubleshootCommand = new RelayCommand(RefreshTroubleshoot);
+        DismissBannerCommand = new RelayCommand(() => Banner = "");
     }
 
     // ---------- startup ----------
 
     public async Task InitializeAsync()
     {
-        AppendLog($"Access started (admin: {IsAdmin()}).");
+        AppendLog($"Access {App.Version} started (admin: {IsAdmin()}, Windows {Environment.OSVersion.Version}, engine {(File.Exists(_tunnel.EnginePath) ? "found" : "MISSING")}).");
         _stored = _secrets.Load();
         if (_stored == null)
         {
@@ -163,6 +197,7 @@ public sealed class MainViewModel : Observable, IDisposable
             foreach (var l in locs) Locations.Add(new LocationItem(l));
             _tunnel.KnownProxyHosts = locs.SelectMany(l => l.DataCenters).SelectMany(d => d.Hosts).Select(h => h.Hostname)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            UpdateNoMatches();
             RestoreSelection();
             AppendLog($"Loaded {locs.Count} locations.");
             _ = MeasurePingsAsync();
@@ -172,7 +207,7 @@ public sealed class MainViewModel : Observable, IDisposable
             AppendLog("Session expired: " + ex.Message);
             if (!IsActive) { _secrets.Clear(); SignedIn = false; SignInError = "Your session expired. Please sign in again."; }
         }
-        catch (Exception ex) { AppendLog("Could not load account/servers: " + ex.Message); Banner = "Couldn't reach Windscribe: " + ex.Message; }
+        catch (Exception ex) { ReportError("Couldn't reach Windscribe: " + ex.Message); }
         finally { Busy = false; }
     }
 
@@ -197,7 +232,7 @@ public sealed class MainViewModel : Observable, IDisposable
             }
             await FinishSignInAsync(Username.Trim(), password, tok.Token, null, null);
         }
-        catch (Exception ex) { SignInError = ex.Message; Busy = false; }
+        catch (Exception ex) { SignInError = ex.Message; AppendLog("Sign-in failed: " + ex.Message); Busy = false; }
     }
 
     /// <summary>Called by the captcha control when the user releases the slider.</summary>
@@ -206,7 +241,7 @@ public sealed class MainViewModel : Observable, IDisposable
         if (_pendingLogin is not { } p) return;
         Captcha = null;
         try { await FinishSignInAsync(p.User, p.Pass, p.Token, solution, trail); }
-        catch (Exception ex) { SignInError = ex.Message + " — try again."; Busy = false; }
+        catch (Exception ex) { SignInError = ex.Message + " — try again."; AppendLog("Sign-in (puzzle) failed: " + ex.Message); Busy = false; }
         finally { _pendingLogin = null; }
     }
 
@@ -244,6 +279,7 @@ public sealed class MainViewModel : Observable, IDisposable
     {
         Banner = "";
         if (IsActive) { await _tunnel.DisconnectAsync(); return; }
+        LastError = "";
         if (Selected == null || _stored == null) return;
         try
         {
@@ -263,11 +299,10 @@ public sealed class MainViewModel : Observable, IDisposable
         }
         catch (Exception ex)
         {
-            AppendLog("Connect failed: " + ex.Message);
             await _tunnel.DisconnectAsync();
             Status = TunnelStatus.Error;
-            StatusText = "Couldn't connect";
-            Banner = ex.Message;
+            StatusText = "The reason is shown below. Troubleshoot has the full log.";
+            ReportError("Connect failed: " + ex.Message);
         }
     }
 
@@ -275,6 +310,8 @@ public sealed class MainViewModel : Observable, IDisposable
     {
         ExitText = "Checking your public IP…";
         var info = await _tunnel.GetExitInfoAsync();
+        if (info != null) AppendLog($"Public IP through the tunnel: {info.Ip} ({info.City}, {info.Country}).");
+        else AppendLog("Couldn't check the public IP through the tunnel (ipinfo.io unreachable).");
         ExitText = info == null ? "Public IP: couldn't check" : $"Public IP {info.Ip}  ·  {string.Join(", ", new[] { info.City, info.Country }.Where(s => !string.IsNullOrEmpty(s)))}";
         if (_stored != null && _session != null)
             try { _session = await _api.GetSessionAsync(_stored.SessionAuthHash); UpdateAccountText(); } catch { }
@@ -331,17 +368,112 @@ public sealed class MainViewModel : Observable, IDisposable
         catch { }
     }
 
-    void AppendLog(string line)
+    static void AppendLog(string line) => AppLog.Write(line);
+
+    void ReportError(string message)
     {
-        lock (_log)
-        {
-            _log.Append(DateTime.Now.ToString("HH:mm:ss  ")).AppendLine(line);
-            if (_log.Length > 40_000) _log.Remove(0, _log.Length - 30_000);
-        }
-        Ui(() => OnPropertyChanged(nameof(LogText)));
+        AppendLog("ERROR: " + message);
+        LastError = message;
+        Banner = message;
+        BannerIsError = true;
     }
 
-    public string EngineLogTail => _tunnel.TailLog(60);
+    string RedactSecrets(string text)
+    {
+        text = _tunnel.Redact(text);
+        var hash = _stored?.SessionAuthHash;
+        return string.IsNullOrEmpty(hash) ? text : text.Replace(hash, "***");
+    }
+
+    // ---------- troubleshooting ----------
+
+    void RefreshTroubleshoot()
+    {
+        EngineLogText = _tunnel.TailLog(200) is { Length: > 0 } t ? t : "The engine hasn't written a log yet. It starts when you connect.";
+        DiagnosticsText = BuildDiagnostics();
+        if (_engineVersion == null) _ = LoadEngineVersionAsync();
+    }
+
+    async Task LoadEngineVersionAsync()
+    {
+        _engineVersion = "checking…";
+        try
+        {
+            if (!File.Exists(_tunnel.EnginePath)) _engineVersion = "not found";
+            else
+            {
+                var psi = new ProcessStartInfo(_tunnel.EnginePath, "version") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+                using var p = Process.Start(psi)!;
+                var output = await p.StandardOutput.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                _engineVersion = output.Split('\n').FirstOrDefault()?.Trim() is { Length: > 0 } v ? v : "unknown";
+            }
+        }
+        catch (Exception ex) { _engineVersion = "couldn't run: " + ex.Message; }
+        Ui(() => DiagnosticsText = BuildDiagnostics());
+    }
+
+    /// <summary>A plain-text report for support. Contains no passwords, session tokens or API secrets.</summary>
+    string BuildDiagnostics()
+    {
+        static string Local(DateTime? utc) => utc is { } u ? u.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "—";
+        var t = _tunnel;
+        var sb = new StringBuilder();
+        sb.AppendLine("== Access diagnostics ==");
+        sb.AppendLine($"Generated:         {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine($"App version:       {App.Version}");
+        sb.AppendLine($"Windows:           {Environment.OSVersion.VersionString} ({(Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit")})");
+        sb.AppendLine($"Running as admin:  {IsAdmin()}");
+        sb.AppendLine($"App folder:        {AppContext.BaseDirectory}");
+        sb.AppendLine($"Data folder:       {AppPaths.DataDir}");
+        sb.AppendLine($"App log:           {AppLog.FilePath}");
+        sb.AppendLine($"Engine log:        {t.LogPath}");
+        sb.AppendLine();
+        sb.AppendLine("-- Engine (sing-box) --");
+        sb.AppendLine($"Path:              {t.EnginePath}");
+        sb.AppendLine($"Present:           {File.Exists(t.EnginePath)}");
+        sb.AppendLine($"Version:           {_engineVersion ?? "checking…"}");
+        sb.AppendLine($"Process ID:        {t.EnginePid?.ToString() ?? "— (not running)"}");
+        sb.AppendLine($"Started:           {Local(t.EngineStartedUtc)}");
+        sb.AppendLine($"Local ports:       API {t.ApiPort?.ToString() ?? "—"}, probe {t.ProbePort?.ToString() ?? "—"}");
+        sb.AppendLine($"Restarts:          {t.EngineRestarts}");
+        sb.AppendLine($"Windscribe app:    {(Process.GetProcessesByName("Windscribe").Length > 0 ? "RUNNING (conflicts with Access)" : "not running")}");
+        sb.AppendLine();
+        sb.AppendLine("-- Tunnel --");
+        sb.AppendLine($"Status:            {Status} — {StatusText}");
+        sb.AppendLine($"Target:            {(t.CurrentTarget is { } ct ? $"{ct.LocationName} ({ct.CountryCode}) – {ct.DataCenterName}, data center #{ct.DataCenterId}" : "—")}");
+        sb.AppendLine($"Servers:           {(t.ResolvedHosts.Count > 0 ? string.Join(", ", t.ResolvedHosts) : "—")}");
+        sb.AppendLine($"Last health check: {(t.LastHealthOk is { } ok ? $"{(ok ? "OK" : "FAILED")} at {Local(t.LastHealthCheckUtc)}" : "—")}");
+        sb.AppendLine($"Public IP:         {(ExitText.Length > 0 ? ExitText : "—")}");
+        sb.AppendLine($"Edge double-proxy: {(EdgeWarning ? "YES" : "no")}");
+        sb.AppendLine($"Traffic:           {(DownText.Length > 0 ? DownText + "   " + UpText : "—")}");
+        sb.AppendLine();
+        sb.AppendLine("-- Account --");
+        sb.AppendLine($"Signed in:         {SignedIn}");
+        sb.AppendLine($"Plan:              {(_session == null ? "—" : _session.Unlimited ? "Pro (unlimited)" : _session.IsPremium ? "Pro" : "Free")}");
+        sb.AppendLine($"API domain:        {_api.WorkingDomain ?? "— (not contacted yet)"}");
+        sb.AppendLine($"Locations loaded:  {Locations.Count} ({Locations.Sum(l => l.DataCenters.Count)} data centers, {Locations.Sum(l => l.DataCenters.Count(d => d.PingMs.HasValue))} answered ping)");
+        sb.AppendLine();
+        sb.AppendLine("-- Errors --");
+        sb.AppendLine($"Last app error:    {(LastError.Length > 0 ? LastError : "none")}");
+        sb.AppendLine($"Last engine error: {(t.LastError is { Length: > 0 } e ? e : "none")}");
+        return RedactSecrets(sb.ToString());
+    }
+
+    async Task CopyDiagnosticsAsync()
+    {
+        if (_engineVersion is null or "checking…") await LoadEngineVersionAsync();
+        RefreshTroubleshoot();
+        var report = DiagnosticsText
+                     + "\n-- Activity log (last 80 lines) --\n" + AppLog.Tail(80)
+                     + "\n\n-- Engine log (last 80 lines) --\n" + (_tunnel.TailLog(80) is { Length: > 0 } e ? e : "(empty)") + "\n";
+        try
+        {
+            Clipboard.SetText(RedactSecrets(report));
+            BannerIsError = false;
+            Banner = "Diagnostics copied to the clipboard, with passwords and session tokens removed. Paste them into your bug report.";
+        }
+        catch (Exception ex) { ReportError("Couldn't copy to the clipboard: " + ex.Message); }
+    }
 
     static void Ui(Action a)
     {

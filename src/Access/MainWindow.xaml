@@ -3,105 +3,202 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="clr-namespace:Access.Views"
         xmlns:vm="clr-namespace:Access.ViewModels"
-        Title="Access — PC-wide Windscribe" Width="1000" Height="660" MinWidth="860" MinHeight="560"
-        Background="{StaticResource Bg}" FontFamily="Segoe UI" WindowStartupLocation="CenterScreen">
+        Title="Access — PC-wide Windscribe" Width="1040" Height="690" MinWidth="880" MinHeight="580"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}" FontFamily="Segoe UI" WindowStartupLocation="CenterScreen"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
 
-    <Grid>
+    <Window.Resources>
+        <!-- Connect turns into a red-outlined Disconnect while the tunnel is active. -->
+        <Style x:Key="ConnectBtn" TargetType="Button" BasedOn="{StaticResource Primary}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource DangerDark}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource Danger}"/>
+                    <Setter Property="Foreground" Value="{StaticResource Danger}"/>
+                    <Setter Property="Tag" Value="#3D1A1B"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Info banner; switches to red when BannerIsError. -->
+        <Style x:Key="BannerBox" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Panel2}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding BannerIsError}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource DangerDark}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource Danger}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="LogBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Style.Resources>
+                <!-- the square where both scrollbars meet -->
+                <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#0F141B"/>
+            </Style.Resources>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Background" Value="{StaticResource Bg}"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="TextWrapping" Value="NoWrap"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid TextElement.Foreground="{StaticResource Text}">
         <!-- ================= SIGN IN ================= -->
         <Grid Visibility="{Binding SignedIn, Converter={StaticResource VisibleIf}, ConverterParameter=invert}">
-            <Border Background="{StaticResource Panel}" CornerRadius="14" Padding="32" Width="380"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" BorderBrush="{StaticResource Line}" BorderThickness="1">
-                <StackPanel>
-                    <TextBlock Text="Access" FontSize="28" FontWeight="SemiBold"/>
-                    <TextBlock Text="Sign in with your Windscribe account to route the whole PC through Windscribe."
-                               Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,22"/>
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border Background="{StaticResource Panel}" CornerRadius="14" Padding="34,32" Width="400"
+                        BorderBrush="{StaticResource Line}" BorderThickness="1">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource AccentDark}" BorderBrush="{StaticResource Accent}" BorderThickness="1">
+                                <TextBlock Text="A" Foreground="{StaticResource Accent}" FontWeight="Bold" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="Access" FontSize="28" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="Sign in with your Windscribe account to route the whole PC through Windscribe."
+                                   Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,24" LineHeight="20"/>
 
-                    <StackPanel Visibility="{Binding CaptchaVisible, Converter={StaticResource VisibleIf}, ConverterParameter=invert}">
-                        <TextBlock Text="Username" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="UserBox" Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"/>
-                        <TextBlock Text="Password" Foreground="{StaticResource Muted}" Margin="0,14,0,4"/>
-                        <PasswordBox x:Name="PassBox" KeyDown="PassBox_KeyDown"/>
-                        <Button Content="Sign in" Style="{StaticResource Primary}" Margin="0,22,0,0" Padding="14,10"
-                                Click="SignIn_Click" IsEnabled="{Binding Busy, Converter={x:Static v:Not.Instance}}"/>
+                        <StackPanel Visibility="{Binding CaptchaVisible, Converter={StaticResource VisibleIf}, ConverterParameter=invert}">
+                            <TextBlock Text="Username" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+                            <TextBox x:Name="UserBox" Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}" KeyDown="UserBox_KeyDown"/>
+                            <TextBlock Text="Password" Style="{StaticResource Caption}" Margin="0,16,0,6"/>
+                            <PasswordBox x:Name="PassBox" KeyDown="PassBox_KeyDown"/>
+                            <Button Style="{StaticResource Primary}" Margin="0,24,0,0" Padding="14,11" FontSize="14"
+                                    Click="SignIn_Click" IsEnabled="{Binding Busy, Converter={x:Static v:Not.Instance}}">
+                                <Grid>
+                                    <TextBlock Text="Sign in" Foreground="#06140C"
+                                               Visibility="{Binding Busy, Converter={StaticResource VisibleIf}, ConverterParameter=invert}"/>
+                                    <TextBlock Text="Signing in…" Foreground="#06140C"
+                                               Visibility="{Binding Busy, Converter={StaticResource VisibleIf}}"/>
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding CaptchaVisible, Converter={StaticResource VisibleIf}}" HorizontalAlignment="Center">
+                            <v:CaptchaControl x:Name="Captcha" Challenge="{Binding Captcha}"/>
+                            <Button Content="Cancel" Margin="0,14,0,0" Command="{Binding CancelCaptchaCommand}" HorizontalAlignment="Center"/>
+                        </StackPanel>
+
+                        <Border Background="{StaticResource DangerDark}" BorderBrush="{StaticResource Danger}" BorderThickness="1" CornerRadius="8"
+                                Padding="12,9" Margin="0,16,0,0" Visibility="{Binding SignInError, Converter={StaticResource VisibleIf}}">
+                            <TextBlock Text="{Binding SignInError}" Foreground="{StaticResource Danger}" TextWrapping="Wrap"/>
+                        </Border>
+                        <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,20,0,0" LineHeight="17"
+                                   Text="Your password is only sent to Windscribe. The app keeps just the session and proxy credentials, encrypted for your Windows account."/>
                     </StackPanel>
-
-                    <StackPanel Visibility="{Binding CaptchaVisible, Converter={StaticResource VisibleIf}}" HorizontalAlignment="Center">
-                        <v:CaptchaControl x:Name="Captcha" Challenge="{Binding Captcha}"/>
-                        <Button Content="Cancel" Margin="0,14,0,0" Command="{Binding CancelCaptchaCommand}" HorizontalAlignment="Center"/>
-                    </StackPanel>
-
-                    <TextBlock Text="Signing in…" Foreground="{StaticResource Muted}" Margin="0,12,0,0"
-                               Visibility="{Binding Busy, Converter={StaticResource VisibleIf}}"/>
-                    <TextBlock Text="{Binding SignInError}" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Margin="0,12,0,0"
-                               Visibility="{Binding SignInError, Converter={StaticResource VisibleIf}}"/>
-                    <TextBlock Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,18,0,0"
-                               Text="Your password is only sent to Windscribe. The app keeps just the session and proxy credentials, encrypted for your Windows account."/>
-                </StackPanel>
-            </Border>
+                </Border>
+                <DockPanel Margin="4,10,4,0">
+                    <Button DockPanel.Dock="Right" Content="Open log folder" Style="{StaticResource Ghost}" FontSize="12"
+                            Command="{Binding OpenLogFolderCommand}" ToolTip="Opens %APPDATA%\Access, where access.log records what the app did."/>
+                    <TextBlock Text="{Binding VersionText}" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"/>
+                </DockPanel>
+            </StackPanel>
         </Grid>
 
         <!-- ================= MAIN ================= -->
-        <Grid Visibility="{Binding SignedIn, Converter={StaticResource VisibleIf}}" Margin="18">
+        <Grid Visibility="{Binding SignedIn, Converter={StaticResource VisibleIf}}" Margin="20">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="370"/>
-                <ColumnDefinition Width="18"/>
+                <ColumnDefinition Width="380"/>
+                <ColumnDefinition Width="20"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
             <!-- Left: status -->
             <DockPanel Grid.Column="0">
-                <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Text="Access" FontSize="24" FontWeight="SemiBold"/>
-                    <TextBlock Text="{Binding AccountText}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,14"/>
+                <StackPanel DockPanel.Dock="Top" Margin="2,0,0,16">
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="30" Height="30" CornerRadius="8" Background="{StaticResource AccentDark}" BorderBrush="{StaticResource Accent}" BorderThickness="1">
+                            <TextBlock Text="A" Foreground="{StaticResource Accent}" FontWeight="Bold" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Access" FontSize="24" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding AccountText}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 </StackPanel>
 
-                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-                    <Button Content="Log" Command="{Binding ToggleLogCommand}" Margin="0,0,8,0"/>
-                    <Button Content="Reset network" Command="{Binding ResetNetworkCommand}" Margin="0,0,8,0"
-                            ToolTip="Stops the tunnel and flushes DNS — use if the internet seems stuck."/>
-                    <Button Content="Sign out" Command="{Binding SignOutCommand}"/>
-                </StackPanel>
+                <!-- Footer -->
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding VersionText}" Foreground="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Troubleshoot" Command="{Binding ToggleLogCommand}" Margin="0,0,8,0"
+                                ToolTip="Activity log, engine log and diagnostics you can copy into a bug report."/>
+                        <Button Content="Reset network" Command="{Binding ResetNetworkCommand}" Margin="0,0,8,0"
+                                ToolTip="Stops the tunnel and flushes DNS. Use it if the internet seems stuck."/>
+                        <Button Content="Sign out" Command="{Binding SignOutCommand}" Style="{StaticResource Ghost}"/>
+                    </StackPanel>
+                </DockPanel>
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
-                        <Border Background="{StaticResource Panel}" CornerRadius="14" Padding="22" BorderBrush="{StaticResource Line}" BorderThickness="1">
+                        <!-- Status card -->
+                        <Border Background="{StaticResource Panel}" CornerRadius="14" BorderBrush="{StaticResource Line}" BorderThickness="1" ClipToBounds="True">
                             <StackPanel>
-                                <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="12" Height="12" Fill="{Binding StatusLevel, Converter={StaticResource LevelBrush}}" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding Status}" FontSize="18" FontWeight="SemiBold" Margin="10,0,0,0"/>
-                                </StackPanel>
-                                <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                <Rectangle Height="3" Fill="{Binding StatusLevel, Converter={StaticResource LevelBrush}}"/>
+                                <StackPanel Margin="22,18,22,22">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Grid Width="14" Height="14" VerticalAlignment="Center">
+                                            <Ellipse Fill="{Binding StatusLevel, Converter={StaticResource LevelBrush}}" Opacity="0.25"/>
+                                            <Ellipse Width="8" Height="8" Fill="{Binding StatusLevel, Converter={StaticResource LevelBrush}}"/>
+                                        </Grid>
+                                        <TextBlock Text="{Binding StatusTitle}" FontSize="19" TextWrapping="Wrap" FontWeight="SemiBold" Margin="10,0,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="19"/>
 
-                                <TextBlock Text="LOCATION" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,4"/>
-                                <TextBlock Text="{Binding SelectedText}" FontSize="16" TextWrapping="Wrap"/>
+                                    <TextBlock Text="LOCATION" Style="{StaticResource Caption}" Margin="0,20,0,6"/>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Left" Background="{StaticResource Panel3}" CornerRadius="5" Padding="7,2" Margin="0,0,10,0" VerticalAlignment="Center"
+                                                Visibility="{Binding SelectedCountry, Converter={StaticResource VisibleIf}}">
+                                            <TextBlock Text="{Binding SelectedCountry}" FontSize="12" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding SelectedText}" FontSize="16" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                    </DockPanel>
 
-                                <Button Content="{Binding ConnectButtonText}" Command="{Binding ToggleConnectCommand}"
-                                        Style="{StaticResource Primary}" FontSize="16" Padding="14,12" Margin="0,18,0,0"/>
+                                    <Button Content="{Binding ConnectButtonText}" Command="{Binding ToggleConnectCommand}"
+                                            Style="{StaticResource ConnectBtn}" FontSize="16" Padding="14,12" Margin="0,20,0,0"/>
 
-                                <TextBlock Text="{Binding ExitText}" Margin="0,14,0,0" TextWrapping="Wrap"
-                                           Visibility="{Binding ExitText, Converter={StaticResource VisibleIf}}"/>
-                                <StackPanel Margin="0,8,0,0" Visibility="{Binding UpText, Converter={StaticResource VisibleIf}}">
-                                    <TextBlock Text="{Binding DownText}" Foreground="{StaticResource Muted}" FontFamily="Consolas"/>
-                                    <TextBlock Text="{Binding UpText}" Foreground="{StaticResource Muted}" FontFamily="Consolas"/>
+                                    <!-- Live info while connected -->
+                                    <Border Background="{StaticResource Panel2}" CornerRadius="10" Padding="14,12" Margin="0,16,0,0"
+                                            Visibility="{Binding ExitText, Converter={StaticResource VisibleIf}}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding ExitText}" TextWrapping="Wrap"/>
+                                            <StackPanel Margin="0,8,0,0" Visibility="{Binding UpText, Converter={StaticResource VisibleIf}}">
+                                                <TextBlock Text="{Binding DownText}" Foreground="{StaticResource Muted}" FontFamily="Cascadia Mono, Consolas"/>
+                                                <TextBlock Text="{Binding UpText}" Foreground="{StaticResource Muted}" FontFamily="Cascadia Mono, Consolas" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
 
-                        <Border Background="#2A2210" BorderBrush="{StaticResource Warn}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,12,0,0"
+                        <Border Background="{StaticResource WarnDark}" BorderBrush="{StaticResource Warn}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,12,0,0"
                                 Visibility="{Binding EdgeWarning, Converter={StaticResource VisibleIf}}">
-                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Warn}">
+                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Warn}" LineHeight="19">
                                 <Run FontWeight="SemiBold" Text="Edge is double-proxying."/>
                                 <Run Text="The Windscribe extension in Edge is still on, so Edge goes through two proxies. Click the Windscribe icon in Edge and turn it off while Access is connected."/>
                             </TextBlock>
                         </Border>
 
-                        <Border Background="{StaticResource Panel2}" CornerRadius="10" Padding="14" Margin="0,12,0,0"
+                        <Border Style="{StaticResource BannerBox}" BorderThickness="1" CornerRadius="10" Padding="14,10,6,12" Margin="0,12,0,0"
                                 Visibility="{Binding Banner, Converter={StaticResource VisibleIf}}">
-                            <TextBlock Text="{Binding Banner}" TextWrapping="Wrap"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource Ghost}" Padding="8,2" VerticalAlignment="Top"
+                                        Command="{Binding DismissBannerCommand}" ToolTip="Dismiss"/>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Banner}" TextWrapping="Wrap" LineHeight="19" Margin="0,2,0,0"/>
+                                    <Button Content="Show details" Style="{StaticResource Ghost}" HorizontalAlignment="Left" Margin="-10,4,0,0" FontSize="12"
+                                            Command="{Binding ToggleLogCommand}"
+                                            Visibility="{Binding BannerIsError, Converter={StaticResource VisibleIf}}"/>
+                                </StackPanel>
+                            </DockPanel>
                         </Border>
 
-                        <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="2,14,2,0">
-                            While connected: all TCP traffic from every app goes through Windscribe. UDP (games, voice calls) is blocked, since these proxies can't carry it.
+                        <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="2,16,2,0" LineHeight="17">
+                            While connected, all TCP traffic from every app goes through Windscribe. UDP (games, voice calls) is blocked, since these proxies can't carry it.
                             If the server drops, internet stays blocked until it's back. Only Disconnect restores your normal connection.
                         </TextBlock>
                     </StackPanel>
@@ -112,13 +209,26 @@
             <Border Grid.Column="2" Background="{StaticResource Panel}" CornerRadius="14" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="14">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                        <Button DockPanel.Dock="Right" Content="↻ Ping" Command="{Binding RefreshPingsCommand}" Margin="8,0,0,0"
+                        <Button DockPanel.Dock="Right" Content="↻  Ping" Command="{Binding RefreshPingsCommand}" Margin="8,0,0,0"
                                 ToolTip="Measure latency to every location again"/>
                         <Grid>
-                            <TextBox Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" x:Name="SearchBox"/>
-                            <TextBlock Text="Search locations…" Foreground="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                            <TextBox Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" x:Name="SearchBox" Padding="32,8,10,8"/>
+                            <TextBlock Text="⌕" Foreground="{StaticResource Muted}" FontSize="16" Margin="12,0,0,2" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                            <TextBlock Text="Search country, city or code…" Foreground="{StaticResource Muted}" Margin="33,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                        Visibility="{Binding Filter, Converter={StaticResource VisibleIf}, ConverterParameter=invert}"/>
                         </Grid>
+                    </DockPanel>
+
+                    <DockPanel DockPanel.Dock="Bottom" Margin="4,8,4,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="7" Height="7" Fill="{Binding Source=1, Converter={StaticResource LevelBrush}, ConverterParameter=ping}" VerticalAlignment="Center"/>
+                            <TextBlock Text="under 150 ms" Foreground="{StaticResource Muted}" FontSize="11.5" Margin="5,0,12,0"/>
+                            <Ellipse Width="7" Height="7" Fill="{Binding Source=2, Converter={StaticResource LevelBrush}, ConverterParameter=ping}" VerticalAlignment="Center"/>
+                            <TextBlock Text="under 350 ms" Foreground="{StaticResource Muted}" FontSize="11.5" Margin="5,0,12,0"/>
+                            <Ellipse Width="7" Height="7" Fill="{Binding Source=3, Converter={StaticResource LevelBrush}, ConverterParameter=ping}" VerticalAlignment="Center"/>
+                            <TextBlock Text="slow" Foreground="{StaticResource Muted}" FontSize="11.5" Margin="5,0,12,0"/>
+                            <TextBlock Text="Click a country to pick its fastest city." Foreground="{StaticResource Muted}" FontSize="11.5"/>
+                        </StackPanel>
                     </DockPanel>
 
                     <Grid>
@@ -129,14 +239,17 @@
                                 <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#1F3A2B"/>
                                 <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#1F3A2B"/>
                                 <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#E7ECF2"/>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#E7ECF2"/>
                                 <HierarchicalDataTemplate DataType="{x:Type vm:LocationItem}" ItemsSource="{Binding DataCenters}">
                                     <Grid Margin="2,6" Width="{Binding ActualWidth, ElementName=LocTree, Converter={x:Static v:Minus.By60}}">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="34"/>
+                                            <ColumnDefinition Width="40"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding CountryCode}" Foreground="{StaticResource Muted}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                        <Border Background="{StaticResource Panel2}" CornerRadius="4" Padding="5,1" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding CountryCode}" Foreground="{StaticResource Muted}" FontWeight="SemiBold" FontSize="11"/>
+                                        </Border>
                                         <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="14" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="2" Text="{Binding BestPingText}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
                                     </Grid>
@@ -160,28 +273,59 @@
                                     <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
                                     <Setter Property="Foreground" Value="{StaticResource Text}"/>
                                     <Setter Property="Cursor" Value="Hand"/>
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                    <Setter Property="Padding" Value="4,0"/>
                                 </Style>
                             </TreeView.ItemContainerStyle>
                         </TreeView>
                         <TextBlock Text="Loading locations…" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Visibility="{Binding Busy, Converter={StaticResource VisibleIf}}"/>
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Visibility="{Binding NoMatches, Converter={StaticResource VisibleIf}}">
+                            <TextBlock Text="No locations match your search." Foreground="{StaticResource Muted}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Try a country name, a city, or a two-letter code like DE." Foreground="{StaticResource Muted}" FontSize="12" Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                        </StackPanel>
                     </Grid>
                 </DockPanel>
             </Border>
 
-            <!-- Log overlay -->
-            <Border Grid.Column="2" Background="#F0101620" CornerRadius="14" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="14"
+            <!-- Troubleshoot overlay -->
+            <Border Grid.Column="2" Background="{StaticResource Panel}" CornerRadius="14" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" Padding="14"
                     Visibility="{Binding ShowLog, Converter={StaticResource VisibleIf}}">
                 <DockPanel>
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                         <Button DockPanel.Dock="Right" Content="Close" Command="{Binding ToggleLogCommand}"/>
-                        <Button DockPanel.Dock="Right" Content="Open log folder" Command="{Binding OpenLogFolderCommand}" Margin="0,0,8,0"/>
-                        <Button DockPanel.Dock="Right" Content="Engine log" Click="EngineLog_Click" Margin="0,0,8,0"/>
-                        <TextBlock Text="Log" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock Text="Troubleshoot" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     </DockPanel>
-                    <TextBox x:Name="LogBox" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
-                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap"
-                             TextChanged="LogBox_TextChanged"/>
+
+                    <TextBlock DockPanel.Dock="Top" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10" LineHeight="17"
+                               Text="Something not working? Copy diagnostics and paste them into your bug report. Passwords, session tokens and proxy credentials are removed automatically."/>
+
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="↻" Command="{Binding RefreshTroubleshootCommand}" Style="{StaticResource Ghost}" ToolTip="Refresh" Margin="0,0,4,0"/>
+                            <Button Content="Open log folder" Command="{Binding OpenLogFolderCommand}" Margin="0,0,8,0"
+                                    ToolTip="Opens %APPDATA%\Access (access.log, and run\sing-box.log for the engine)."/>
+                            <Button Content="Copy diagnostics" Command="{Binding CopyDiagnosticsCommand}" Style="{StaticResource Primary}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton Content="Activity" Style="{StaticResource Tab}" GroupName="ts"
+                                         IsChecked="{Binding TroubleshootTab, Converter={StaticResource IntEquals}, ConverterParameter=0}"/>
+                            <RadioButton Content="Engine log" Style="{StaticResource Tab}" GroupName="ts"
+                                         IsChecked="{Binding TroubleshootTab, Converter={StaticResource IntEquals}, ConverterParameter=1}"/>
+                            <RadioButton Content="Diagnostics" Style="{StaticResource Tab}" GroupName="ts"
+                                         IsChecked="{Binding TroubleshootTab, Converter={StaticResource IntEquals}, ConverterParameter=2}"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Grid>
+                        <TextBox Style="{StaticResource LogBox}" Text="{Binding LogText, Mode=OneWay}" TextChanged="LogBox_TextChanged"
+                                 Visibility="{Binding TroubleshootTab, Converter={StaticResource VisibleIf}, ConverterParameter=tab0}"/>
+                        <TextBox Style="{StaticResource LogBox}" Text="{Binding EngineLogText, Mode=OneWay}" TextChanged="LogBox_TextChanged"
+                                 Visibility="{Binding TroubleshootTab, Converter={StaticResource VisibleIf}, ConverterParameter=tab1}"/>
+                        <TextBox Style="{StaticResource LogBox}" Text="{Binding DiagnosticsText, Mode=OneWay}"
+                                 Visibility="{Binding TroubleshootTab, Converter={StaticResource VisibleIf}, ConverterParameter=tab2}"/>
+                    </Grid>
                 </DockPanel>
             </Border>
         </Grid>

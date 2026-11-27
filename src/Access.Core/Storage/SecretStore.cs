@@ -101,6 +101,12 @@ public static class Dpapi
 
 public static class AppPaths
 {
+    /// <summary>
+    /// %APPDATA%\Access by default. Set the ACCESS_DATA_DIR environment variable to use another folder,
+    /// e.g. to debug with a clean profile without touching the saved session or a running tunnel.
+    /// </summary>
     public static string DataDir { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Access");
+        Environment.GetEnvironmentVariable("ACCESS_DATA_DIR") is { Length: > 0 } custom
+            ? Path.GetFullPath(custom)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Access");
 }

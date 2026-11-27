@@ -5,7 +5,7 @@ Routes your **whole PC** through the same Windscribe servers the Windscribe brow
 ## Use
 1. Open **Access** (desktop shortcut or `dist\Access.exe`). Windows asks for admin, because the app creates a virtual network adapter.
 2. Sign in with your Windscribe username and password. If Windscribe shows a puzzle, drag the piece into place.
-3. Pick a location on the right. Ping times are measured automatically, and clicking a country picks its fastest city. Then press **Connect**.
+3. Pick a location on the right. Ping times are measured automatically, and clicking a country picks its fastest city. Then press **Connect**. The button turns into a red **Disconnect** while you are connected.
 4. The left panel shows your new public IP and city, live speed and data used.
 5. **Turn off the Windscribe extension in Edge** while connected, or Edge goes through two proxies. The app warns you if it sees this.
 
@@ -19,7 +19,13 @@ Routes your **whole PC** through the same Windscribe servers the Windscribe brow
 ## Troubleshooting
 - **Internet stuck after a crash or forced shutdown:** open Access and click **Reset network**. This stops the tunnel and flushes DNS. Without the app, end `sing-box.exe` in Task Manager.
 - **"Windscribe desktop app is running":** quit the Windscribe desktop app first, because its firewall would block this tunnel.
-- **Logs:** click **Log** in the app. The engine log is at `%APPDATA%\Access\run\sing-box.log`.
+- **Troubleshoot panel:** click **Troubleshoot** (bottom left), or **Show details** on an error. It has three tabs:
+  - **Activity**: what the app did, such as sign-in, servers chosen, health checks, failovers and errors. It is also saved to `%APPDATA%\Access\access.log`, which rotates at 1 MB to `access.log.old`, so it survives a crash or restart.
+  - **Engine log**: the last 200 lines of sing-box's own log (`%APPDATA%\Access\run\sing-box.log`).
+  - **Diagnostics**: app and Windows version, admin status, engine path, version and PID, local ports, the target data center and the IPs its servers resolved to, the last health check, the API domain in use, and the last errors.
+- **Reporting a bug:** click **Copy diagnostics** and paste the result. It includes the diagnostics plus the last 80 lines of both logs. Proxy credentials, the session token and the local API secret are replaced with `***`. Your Windscribe password is never stored in the app.
+- **Crashes:** unexpected errors are written to `access.log` with a full stack trace, and a dialog says where to find it. A UI crash never drops the tunnel or the kill switch, because sing-box runs as its own process.
+- **Clean profile for debugging:** set `ACCESS_DATA_DIR` to another folder before starting Access, for example `$env:ACCESS_DATA_DIR="C:\temp\access-test"`. Access then keeps its session, settings and logs there and ignores the normal profile, including a tunnel that is already running.
 - **Sign out** deletes the saved session. Data is stored encrypted for your Windows account in `%APPDATA%\Access\secrets.bin`. Your password is never stored.
 
 ## How it works
@@ -31,7 +37,14 @@ The app copies what the extension does:
 Note: this uses Windscribe's private client API the way their extension does, with your own account. It can break if Windscribe changes that API.
 
 ## Build
-```
-dotnet test
-.\publish.ps1
-```
+Requires the .NET 8 SDK on Windows.
+
+1. Download the official Windows amd64 release of [sing-box 1.14.4](https://github.com/SagerNet/sing-box/releases/tag/v1.14.4). Check it against the published checksum, then copy `sing-box.exe` and `libcronet.dll` into `engine\`. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+2. Build and test:
+   ```
+   dotnet test tests\Access.Tests
+   .\publish.ps1
+   ```
+   `publish.ps1` builds a portable app into `dist\` and adds a desktop shortcut (`-NoShortcut` skips it). Close Access first, because the script replaces `dist\`.
+
+Without step 1 the app still compiles, but it can't connect, and Troubleshoot → Diagnostics shows the engine as missing.

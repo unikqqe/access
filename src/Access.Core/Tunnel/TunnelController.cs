@@ -55,6 +55,20 @@ public sealed class TunnelController : IDisposable
     public string LogPath => Path.Combine(_runDir, "sing-box.log");
     public IReadOnlySet<string> KnownProxyHosts { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+    // ---- read-only diagnostics (never expose secrets through these) ----
+    public string EnginePath => _singBoxPath;
+    public string RunDirectory => _runDir;
+    public int? EnginePid => _state?.Pid;
+    public DateTime? EngineStartedUtc => _state?.StartedUtc;
+    public int? ProbePort => _state?.ProbePort;
+    public int? ApiPort => _state?.ClashPort;
+    /// <summary>Hosts sing-box was given for the current target, with the IPs they resolved to.</summary>
+    public IReadOnlyList<string> ResolvedHosts { get; private set; } = Array.Empty<string>();
+    public DateTime? LastHealthCheckUtc { get; private set; }
+    public bool? LastHealthOk { get; private set; }
+    public int EngineRestarts { get; private set; }
+    public string? LastError { get; private set; }
+
     public event Action<TunnelStatus, string?>? StatusChanged;
     public event Action<TrafficSample>? Traffic;
     /// <summary>Raised when Edge is seen connecting to a Windscribe proxy host itself (extension still on).</summary>
@@ -139,6 +153,8 @@ public sealed class TunnelController : IDisposable
             catch { /* not ours or not accessible */ }
         DeleteState();
         _state = null;
+        ResolvedHosts = Array.Empty<string>();
+        LastHealthCheckUtc = null; LastHealthOk = null;
         if (!keepWanting) SetStatus(TunnelStatus.Disconnected, "Disconnected. Normal internet restored.");
     }
 
@@ -157,6 +173,8 @@ public sealed class TunnelController : IDisposable
             catch (SocketException ex) { Log?.Invoke($"DNS failed for {h}: {ex.Message}"); }
         }
         if (resolved.Count == 0) throw new InvalidOperationException("Could not resolve any server for this location.");
+        ResolvedHosts = resolved.Select(r => $"{r.Hostname} -> {r.Address}").ToList();
+        Log?.Invoke("Servers: " + string.Join(", ", ResolvedHosts));
 
         var clashPort = FreePort();
         var probePort = FreePort();
@@ -246,9 +264,10 @@ public sealed class TunnelController : IDisposable
                         Log?.Invoke("WARNING: sing-box stopped unexpectedly — NOT PROTECTED until it restarts. " + TailLog(5));
                         SetStatus(TunnelStatus.NotProtected, "NOT PROTECTED: the tunnel engine stopped and traffic is using your real connection. Restarting…");
                     }
-                    try { await StartProcessAsync(_state.Target, initial: false, ct); restartDelay = 1; }
+                    try { EngineRestarts++; await StartProcessAsync(_state.Target, initial: false, ct); restartDelay = 1; }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
+                        LastError = "Engine restart failed: " + ex.Message;
                         Log?.Invoke($"Restart failed ({ex.Message}); retrying in {restartDelay}s.");
                         await Task.Delay(TimeSpan.FromSeconds(restartDelay), ct);
                         restartDelay = Math.Min(restartDelay * 2, 30);
@@ -315,12 +334,16 @@ public sealed class TunnelController : IDisposable
             Proxy = new WebProxy($"http://127.0.0.1:{st.ProbePort}"),
             UseProxy = true,
         }) { Timeout = TimeSpan.FromSeconds(8) };
+        bool ok;
         try
         {
             using var resp = await h.GetAsync("http://www.gstatic.com/generate_204", ct);
-            return resp.StatusCode == HttpStatusCode.NoContent;
+            ok = resp.StatusCode == HttpStatusCode.NoContent;
         }
-        catch when (!ct.IsCancellationRequested) { return false; }
+        catch when (!ct.IsCancellationRequested) { ok = false; }
+        LastHealthCheckUtc = DateTime.UtcNow;
+        LastHealthOk = ok;
+        return ok;
     }
 
     // ---------------- info ----------------
@@ -350,9 +373,17 @@ public sealed class TunnelController : IDisposable
             using var sr = new StreamReader(fs);
             var all = sr.ReadToEnd().Split('\n');
             var tail = string.Join("\n", all.TakeLast(lines + 1)).Trim();
-            return _creds == null ? tail : tail.Replace(_creds.Password, "***");
+            return Redact(tail);
         }
         catch { return ""; }
+    }
+
+    /// <summary>Removes the proxy password, proxy username and local API secret from text meant for the user.</summary>
+    public string Redact(string text)
+    {
+        foreach (var secret in new[] { _creds?.Password, _creds?.Username, _state?.ClashSecret })
+            if (!string.IsNullOrEmpty(secret) && secret.Length >= 4) text = text.Replace(secret, "***");
+        return text;
     }
 
     // ---------------- helpers ----------------
@@ -377,6 +408,7 @@ public sealed class TunnelController : IDisposable
     void SetStatus(TunnelStatus s, string? message)
     {
         Status = s;
+        if (s is TunnelStatus.Reconnecting or TunnelStatus.NotProtected && message != null) LastError = message;
         if (message != null) Log?.Invoke(message);
         StatusChanged?.Invoke(s, message);
     }

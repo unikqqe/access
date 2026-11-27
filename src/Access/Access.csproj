@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\Access.Core\Access.Core.csproj" />
@@ -17,8 +17,9 @@
     <Description>Routes the whole PC through Windscribe's HTTPS proxy servers.</Description>
   </PropertyGroup>
 
-  <!-- Copy the engine next to the exe for dev runs and publish. -->
-  <ItemGroup>
+  <!-- Copy the engine next to the exe for dev runs and publish. It isn't in git (see THIRD-PARTY-NOTICES.md);
+       without it the app still builds and shows "engine MISSING" in Troubleshoot → Diagnostics. -->
+  <ItemGroup Condition="Exists('..\..\engine\sing-box.exe')">
     <None Include="..\..\engine\sing-box.exe" Link="engine\sing-box.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="..\..\engine\LICENSE" Link="engine\LICENSE.sing-box.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>

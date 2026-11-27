@@ -21,7 +21,10 @@ public partial class MainWindow : Window
         Captcha.Completed += async (solution, trail) => await _vm.SubmitCaptchaAsync(solution, trail);
         Loaded += async (_, _) => { await _vm.InitializeAsync(); if (!_vm.SignedIn) UserBox.Focus(); };
         Closing += OnClosing;
+        SourceInitialized += (_, _) => App.UseDarkTitleBar(this);
     }
+
+    void UserBox_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) PassBox.Focus(); }
 
     void SignIn_Click(object sender, RoutedEventArgs e) => DoSignIn();
 
@@ -47,13 +50,7 @@ public partial class MainWindow : Window
         }
     }
 
-    void EngineLog_Click(object sender, RoutedEventArgs e)
-    {
-        var tail = _vm.EngineLogTail;
-        MessageBox.Show(this, tail.Length == 0 ? "The engine hasn't written a log yet." : tail, "sing-box log (last lines)");
-    }
-
-    void LogBox_TextChanged(object sender, TextChangedEventArgs e) => LogBox.ScrollToEnd();
+    void LogBox_TextChanged(object sender, TextChangedEventArgs e) => ((TextBox)sender).ScrollToEnd();
 
     async void OnClosing(object? sender, CancelEventArgs e)
     {
