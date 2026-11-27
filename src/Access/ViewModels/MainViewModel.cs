@@ -28,7 +28,7 @@ public sealed class MainViewModel : Observable, IDisposable
     // ---------- bindable state ----------
     bool _signedIn, _busy, _edgeWarning, _showLog, _bannerIsError, _noMatches;
     int _troubleshootTab;
-    string _username = "", _signInError = "", _statusText = "Disconnected", _exitText = "", _upText = "", _downText = "",
+    string _username = "", _signInError = "", _statusText = IdleText, _exitText = "", _upText = "", _downText = "",
            _accountText = "", _filter = "", _banner = "", _lastError = "", _diagnosticsText = "", _engineLogText = "";
     string? _engineVersion;
     CaptchaChallenge? _captcha;
@@ -55,21 +55,26 @@ public sealed class MainViewModel : Observable, IDisposable
             OnPropertyChanged(nameof(ConnectButtonText));
             OnPropertyChanged(nameof(StatusLevel));
             OnPropertyChanged(nameof(StatusTitle));
+            OnPropertyChanged(nameof(ShowGlow));
+            OnPropertyChanged(nameof(ServerCountry));
+            OnPropertyChanged(nameof(ServerText));
         }
     }
     public string StatusTitle => Status switch
     {
         TunnelStatus.Connected => "Protected",
         TunnelStatus.Connecting => "Connecting…",
-        TunnelStatus.Reconnecting => "Reconnecting — internet blocked",
-        TunnelStatus.NotProtected => "NOT PROTECTED",
+        TunnelStatus.Reconnecting => "Reconnecting…",
+        TunnelStatus.NotProtected => "Not Protected",
         TunnelStatus.Disconnecting => "Disconnecting…",
-        TunnelStatus.Error => "Couldn't connect",
-        _ => "Not connected",
+        TunnelStatus.Error => "Couldn't Connect",
+        _ => "Not Connected",
     };
     /// <summary>Tunnel is up or being brought up (kill switch engaged).</summary>
     public bool IsActive => Status is TunnelStatus.Connected or TunnelStatus.Connecting or TunnelStatus.Reconnecting or TunnelStatus.NotProtected;
     public string ConnectButtonText => IsActive ? "Disconnect" : "Connect";
+    /// <summary>The status card's bottom glow: green when connected, amber while reconnecting (colour is picked in the view).</summary>
+    public bool ShowGlow => Status is TunnelStatus.Connected or TunnelStatus.Reconnecting;
     /// <summary>0 off, 1 working, 2 connected, 3 blocked/problem, 4 NOT protected.</summary>
     public int StatusLevel => Status switch
     {
@@ -79,6 +84,7 @@ public sealed class MainViewModel : Observable, IDisposable
         TunnelStatus.NotProtected => 4,
         _ => 0,
     };
+    const string IdleText = "Pick a server and connect to send every app on this PC through Windscribe.";
     public string StatusText { get => _statusText; set => Set(ref _statusText, value); }
     public string ExitText { get => _exitText; set => Set(ref _exitText, value); }
     public string UpText { get => _upText; set => Set(ref _upText, value); }
@@ -109,11 +115,26 @@ public sealed class MainViewModel : Observable, IDisposable
     public DataCenterItem? Selected
     {
         get => _selected;
-        set { if (Set(ref _selected, value)) { OnPropertyChanged(nameof(SelectedText)); OnPropertyChanged(nameof(SelectedCountry)); } }
+        set
+        {
+            var old = _selected;
+            if (!Set(ref _selected, value)) return;
+            if (old != null) old.IsSelected = false;
+            if (value != null) value.IsSelected = true;
+            OnPropertyChanged(nameof(ServerCountry)); OnPropertyChanged(nameof(ServerText));
+        }
     }
-    // Windows fonts have no flag glyphs, so the country code is shown as a badge instead of an emoji flag.
-    public string SelectedCountry => Selected?.Parent.CountryCode ?? "";
-    public string SelectedText => Selected == null ? "Pick a location on the right" : $"{Selected.Parent.Name} – {Selected.Name}";
+
+    // Server the tunnel is using (or bringing up). Set before ConnectAsync, because the controller
+    // only knows its target once the engine has started; after a reattach it comes from the controller.
+    ConnectTarget? _activeTarget;
+    ConnectTarget? ActiveTarget => IsActive ? _activeTarget ?? _tunnel.CurrentTarget : null;
+
+    // The server box: the server in use while connected, otherwise the one picked in the list.
+    // Windows fonts have no flag glyphs; the view turns the country code into a bundled flag image.
+    public string ServerCountry => ActiveTarget?.CountryCode ?? Selected?.Parent.CountryCode ?? "";
+    public string ServerText => ActiveTarget is { } t ? $"{t.LocationName} – {t.DataCenterName}"
+        : Selected == null ? "Select a server" : $"{Selected.Parent.Name} – {Selected.Name}";
 
     // ---------- commands ----------
     public RelayCommand SignInCommand { get; }
@@ -135,7 +156,7 @@ public sealed class MainViewModel : Observable, IDisposable
         _tunnel.Log += AppendLog;
         AppLog.SetRedactor(RedactSecrets);
         AppLog.Changed += () => Ui(() => OnPropertyChanged(nameof(LogText)));
-        _tunnel.StatusChanged += (s, m) => Ui(() => { if (ShowLog) RefreshTroubleshoot(); Status = s; if (m != null) StatusText = m; if (s == TunnelStatus.Connected) _ = RefreshExitAsync(); if (s == TunnelStatus.Disconnected) { ExitText = ""; UpText = DownText = ""; EdgeWarning = false; } });
+        _tunnel.StatusChanged += (s, m) => Ui(() => { if (ShowLog) RefreshTroubleshoot(); Status = s; if (m != null) StatusText = m; if (s == TunnelStatus.Connected) _ = RefreshExitAsync(); if (s == TunnelStatus.Disconnected) { _activeTarget = null; ExitText = ""; UpText = DownText = ""; EdgeWarning = false; } });
         _tunnel.Traffic += t => Ui(() =>
         {
             UpText = $"↑ {Rate(t.UploadPerSec)}   ({Size(t.UploadTotal)})";
@@ -295,7 +316,8 @@ public sealed class MainViewModel : Observable, IDisposable
             var dc = Selected;
             SaveSelection(dc.Model.Id);
             var hosts = dc.Model.Hosts.OrderByDescending(h => h.Weight).Select(h => h.Hostname).Take(4).ToList();
-            await _tunnel.ConnectAsync(new ConnectTarget(dc.Parent.Name, dc.Parent.CountryCode, dc.Model.Id, dc.Name, hosts), creds);
+            _activeTarget = new ConnectTarget(dc.Parent.Name, dc.Parent.CountryCode, dc.Model.Id, dc.Name, hosts);
+            await _tunnel.ConnectAsync(_activeTarget, creds);
         }
         catch (Exception ex)
         {

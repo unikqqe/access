@@ -20,9 +20,9 @@ public sealed class CaptchaControl : Border
     readonly Canvas _canvas = new() { ClipToBounds = true };
     readonly Image _bg = new() { Stretch = Stretch.Fill };
     readonly Image _piece = new() { Stretch = Stretch.Fill, Cursor = Cursors.Hand };
-    readonly Border _track = new() { Height = 26, CornerRadius = new CornerRadius(13), Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x0F, 0x16)) };
-    readonly Rectangle _fill = new() { Height = 24, RadiusX = 12, RadiusY = 12, Fill = new SolidColorBrush(Color.FromRgb(0x55, 0xFF, 0x8A)), HorizontalAlignment = HorizontalAlignment.Left };
-    readonly Ellipse _knob = new() { Width = 32, Height = 32, Fill = new SolidColorBrush(Color.FromRgb(0x55, 0xFF, 0x8A)), Cursor = Cursors.Hand };
+    readonly Border _track = new() { Height = 26, CornerRadius = new CornerRadius(13), Background = new SolidColorBrush(Color.FromRgb(0x0C, 0x0C, 0x0D)) };
+    readonly Rectangle _fill = new() { Height = 24, RadiusX = 12, RadiusY = 12, Fill = new SolidColorBrush(Color.FromRgb(0xED, 0xED, 0xEF)), HorizontalAlignment = HorizontalAlignment.Left };
+    readonly Ellipse _knob = new() { Width = 32, Height = 32, Fill = new SolidColorBrush(Color.FromRgb(0xED, 0xED, 0xEF)), Cursor = Cursors.Hand };
     readonly Canvas _trackCanvas = new() { Height = 32 };
     readonly List<int> _xs = new(), _ys = new();
     double _scale = 1, _pieceWidth, _offset, _grab;

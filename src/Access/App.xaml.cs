@@ -39,7 +39,7 @@ public partial class App : Application
             "Access", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
-    /// <summary>Asks Windows 10 (20H1+) / 11 to draw the title bar dark to match the window.</summary>
+    /// <summary>Asks Windows 10 (20H1+) / 11 to draw the title bar dark (black on Windows 11) to match the window.</summary>
     public static void UseDarkTitleBar(Window w)
     {
         try
@@ -48,6 +48,8 @@ public partial class App : Application
             int on = 1;
             if (DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int)) != 0)   // DWMWA_USE_IMMERSIVE_DARK_MODE
                 DwmSetWindowAttribute(hwnd, 19, ref on, sizeof(int));        // pre-20H1 value
+            int black = 0x000000;                                            // COLORREF, matches the window
+            DwmSetWindowAttribute(hwnd, 35, ref black, sizeof(int));         // DWMWA_CAPTION_COLOR (Windows 11)
         }
         catch { /* cosmetic only */ }
     }

@@ -17,6 +17,12 @@
     <Description>Routes the whole PC through Windscribe's HTTPS proxy servers.</Description>
   </PropertyGroup>
 
+  <!-- Geist fonts (SIL OFL 1.1, Assets/Fonts/OFL.txt) and simple SVG country flags (Views/Flags.cs draws them). -->
+  <ItemGroup>
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Flags\*.svg" />
+  </ItemGroup>
+
   <!-- Copy the engine next to the exe for dev runs and publish. It isn't in git (see THIRD-PARTY-NOTICES.md);
        without it the app still builds and shows "engine MISSING" in Troubleshoot → Diagnostics. -->
   <ItemGroup Condition="Exists('..\..\engine\sing-box.exe')">

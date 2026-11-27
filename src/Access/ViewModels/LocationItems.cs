@@ -34,7 +34,7 @@ public sealed class LocationItem : Observable
 public sealed class DataCenterItem : Observable
 {
     int? _ping;
-    bool _measuring;
+    bool _measuring, _selected;
     public LocationItem Parent { get; }
     public DataCenter Model { get; }
     public string Name => Model.DisplayName;
@@ -47,6 +47,9 @@ public sealed class DataCenterItem : Observable
         get => _ping;
         set { if (Set(ref _ping, value)) { OnPropertyChanged(nameof(PingText)); OnPropertyChanged(nameof(PingLevel)); Parent.PingUpdated(); } }
     }
+
+    /// <summary>This is the server Connect will use (highlighted in the list).</summary>
+    public bool IsSelected { get => _selected; set => Set(ref _selected, value); }
 
     public bool Measuring { get => _measuring; set { if (Set(ref _measuring, value)) OnPropertyChanged(nameof(PingText)); } }
 

@@ -23,6 +23,21 @@ keep `engine/LICENSE` with the binary. Access copies it as `engine/LICENSE.sing-
 
 Access is an independent project. It is not affiliated with or endorsed by sing-box or Windscribe.
 
+## Geist fonts
+
+The interface uses Geist and Geist Mono, embedded from `src/Access/Assets/Fonts/`.
+
+- Version: 1.9.2 (npm package `geist`)
+- License: SIL Open Font License 1.1. The full text is in
+  [src/Access/Assets/Fonts/OFL.txt](src/Access/Assets/Fonts/OFL.txt).
+- Source: <https://github.com/vercel/geist-font>
+- Copyright (c) 2023 Vercel, in collaboration with basement.studio
+
+## Country flags
+
+The flags in `src/Access/Assets/Flags/` are simplified SVG drawings made for this project; emblems and coats
+of arms are reduced to simple shapes. National flags themselves are in the public domain.
+
 ## Windscribe
 
 Access talks to Windscribe's private client API the same way Windscribe's browser extension does,

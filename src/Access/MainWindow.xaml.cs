@@ -37,6 +37,9 @@ public partial class MainWindow : Window
         if (_vm.SignInCommand.CanExecute(pw)) _vm.SignInCommand.Execute(pw);
     }
 
+    void PassBox_PasswordChanged(object sender, RoutedEventArgs e) =>
+        PassHint.Visibility = PassBox.Password.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
     void LocTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
         switch (e.NewValue)
