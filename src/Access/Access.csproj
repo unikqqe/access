@@ -11,6 +11,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Exe, taskbar and title bar icon. Regenerate from Assets\logo.svg with tools\make-icon.ps1. -->
+    <ApplicationIcon>Assets\access.ico</ApplicationIcon>
     <AssemblyName>Access</AssemblyName>
     <Version>1.0.0</Version>
     <Product>Access</Product>
