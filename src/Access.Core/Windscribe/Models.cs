@@ -67,6 +67,15 @@ public sealed record ProxyHost(string Hostname, int Weight);
 public sealed record DataCenter(int Id, string City, string Nick, bool ProOnly, string? Gps, IReadOnlyList<ProxyHost> Hosts)
 {
     public string DisplayName => string.IsNullOrEmpty(Nick) ? City : $"{City} – {Nick}";
+
+    public const int MaxTunnelHosts = 4;
+
+    /// <summary>
+    /// The hosts the tunnel uses for this data center (highest weight first). Pings measure exactly
+    /// these, so the number shown is for the servers you'd actually connect to.
+    /// </summary>
+    public IReadOnlyList<string> TunnelHostnames =>
+        Hosts.OrderByDescending(h => h.Weight).Select(h => h.Hostname).Take(MaxTunnelHosts).ToList();
 }
 
 public sealed record Location(int Id, string Name, string CountryCode, bool PremiumOnly, IReadOnlyList<DataCenter> DataCenters);

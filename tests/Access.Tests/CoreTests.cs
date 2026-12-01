@@ -209,3 +209,18 @@ public class StaleConnectionTests
     public void Leaves_other_connections_alone(string local, string remote, int pid, int state) =>
         Assert.False(StaleConnections.ShouldReset(Conn(local, remote, pid, state), Tun, Keep));
 }
+
+public class HostSelectionTests
+{
+    [Fact]
+    public void Ping_and_tunnel_use_the_same_top_weighted_hosts()
+    {
+        var dc = new DataCenter(1, "X", "", false, null, new[]
+        {
+            new ProxyHost("a", 1), new ProxyHost("b", 5), new ProxyHost("c", 3),
+            new ProxyHost("d", 5), new ProxyHost("e", 1), new ProxyHost("f", 4),
+        });
+        Assert.Equal(new[] { "b", "d", "f", "c" }, dc.TunnelHostnames);
+    }
+}
+

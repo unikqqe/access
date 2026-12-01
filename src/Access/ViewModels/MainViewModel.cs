@@ -315,7 +315,7 @@ public sealed class MainViewModel : Observable, IDisposable
 
             var dc = Selected;
             SaveSelection(dc.Model.Id);
-            var hosts = dc.Model.Hosts.OrderByDescending(h => h.Weight).Select(h => h.Hostname).Take(4).ToList();
+            var hosts = dc.Model.TunnelHostnames;
             _activeTarget = new ConnectTarget(dc.Parent.Name, dc.Parent.CountryCode, dc.Model.Id, dc.Name, hosts);
             await _tunnel.ConnectAsync(_activeTarget, creds);
         }
@@ -357,7 +357,7 @@ public sealed class MainViewModel : Observable, IDisposable
         await Task.WhenAll(all.Select(async d =>
         {
             await gate.WaitAsync();
-            try { d.PingMs = await LatencyProbe.MeasureBestAsync(d.Model.Hosts.Select(h => h.Hostname)); }
+            try { d.PingMs = await LatencyProbe.MeasureBestAsync(d.Model.TunnelHostnames); }
             finally { gate.Release(); Ui(() => d.Measuring = false); }
         }));
         AppendLog($"Latency measured for {all.Count(d => d.PingMs.HasValue)}/{all.Count} data centers.");
