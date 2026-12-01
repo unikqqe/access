@@ -51,7 +51,7 @@ Keep all the extracted files together. For a desktop shortcut, right-click `Acce
 | | |
 | --- | --- |
 | **TCP** | Covered for every app: browsers, Store apps, command-line tools and launchers. |
-| **DNS** | Resolved over HTTPS through the proxy, so it doesn't leak. |
+| **DNS** | Kept inside the proxy, so it doesn't leak. Apps get a temporary stand-in address and the Windscribe server resolves the real name. Lookups that need a real answer, such as Windows' connectivity check, use DNS over HTTPS through the proxy. |
 | **UDP** | **Not covered** (many games, voice and video calls). Windscribe's HTTPS proxies can't carry it, so it is **blocked** while connected to avoid exposing your real IP. Browsers fall back to TCP automatically. |
 
 - **Kill switch:** if the Windscribe server stops responding, internet stays blocked until it recovers. The app fails over between servers in the same city. Only **Disconnect** restores your normal connection.
