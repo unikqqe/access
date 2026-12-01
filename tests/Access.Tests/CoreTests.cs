@@ -153,6 +153,33 @@ public class SingBoxConfigTests
         finally { File.Delete(path); }
     }
 
+    [Fact]
+    public void Dns_uses_fake_ips_but_keeps_real_answers_where_needed()
+    {
+        var o = Opts(TunnelMode.FullTun, 1) with { RealDnsDomains = new[] { "windscribe.com" } };
+        var dns = SingBoxConfig.BuildNode(o)["dns"]!;
+        var fake = dns["servers"]!.AsArray().Single(s => s!["type"]!.GetValue<string>() == "fakeip")!;
+        Assert.Equal(SingBoxConfig.FakeIpRange, fake["inet4_range"]!.GetValue<string>());
+        var rules = dns["rules"]!.AsArray();
+        var real = rules.Single(r => r!["domain_suffix"] != null)!;
+        var suffixes = real["domain_suffix"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+        Assert.Contains("msftncsi.com", suffixes);
+        Assert.Contains("windscribe.com", suffixes);
+        Assert.Contains("totallyacdn.com", suffixes); // the proxy hosts themselves
+        Assert.Equal("dns-remote", real["server"]!.GetValue<string>());
+        // Real-answer rule must come before the fake-IP rule.
+        var fakeRule = rules.Single(r => r!["server"]?.GetValue<string>() == "dns-fake")!;
+        Assert.True(rules.IndexOf(real) < rules.IndexOf(fakeRule));
+        Assert.Equal("dns-remote", SingBoxConfig.BuildNode(o)["route"]!["default_domain_resolver"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("us-central-001.totallyacdn.com", "totallyacdn.com")]
+    [InlineData("windscribe.com", "windscribe.com")]
+    [InlineData("a.b.example.org.", "example.org")]
+    public void ParentDomain_keeps_last_two_labels(string host, string expected) =>
+        Assert.Equal(expected, SingBoxConfig.ParentDomain(host));
+
     static string RepoRoot()
     {
         var d = new DirectoryInfo(AppContext.BaseDirectory);

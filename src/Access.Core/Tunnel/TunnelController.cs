@@ -151,6 +151,8 @@ public sealed class TunnelController : IDisposable
                 if (stray.MainModule?.FileName?.Equals(_singBoxPath, StringComparison.OrdinalIgnoreCase) == true) stray.Kill();
             }
             catch { /* not ours or not accessible */ }
+        // The tunnel answers lookups with stand-in (fake) addresses; don't let Windows keep them.
+        if (p != null) StaleConnections.FlushDnsCache();
         DeleteState();
         _state = null;
         ResolvedHosts = Array.Empty<string>();
@@ -190,6 +192,9 @@ public sealed class TunnelController : IDisposable
             ProbePort = probePort,
             LogPath = LogPath,
             AppProcessName = Path.GetFileName(Environment.ProcessPath) ?? "Access.exe",
+            // Windscribe's own hosts must resolve to real addresses (pings, reconnects), not fake ones.
+            RealDnsDomains = KnownProxyHosts.Concat(target.Hostnames).Select(SingBoxConfig.ParentDomain)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         }));
         try
         {

@@ -27,6 +27,8 @@ public sealed record SingBoxOptions
     public string AppProcessName { get; init; } = "Access.exe";
     public string TunInterfaceName { get; init; } = "Access";
     public int ProxyPort { get; init; } = 443;
+    /// <summary>Domains (and their subdomains) that get real DNS answers instead of fake addresses.</summary>
+    public IReadOnlyList<string> RealDnsDomains { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>Builds a sing-box 1.14 config (rule-action style; no legacy fields).</summary>
@@ -36,6 +38,20 @@ public static class SingBoxConfig
     public const string DirectTag = "direct";
     /// <summary>The tunnel adapter's IPv4 address; connections through the tunnel use it as their source.</summary>
     public const string TunAddressV4 = "172.19.0.1";
+    public const string FakeIpRange = "198.18.0.0/15";
+
+    /// <summary>
+    /// Windows' connectivity check compares a DNS answer with a known address, so it needs real answers
+    /// or Windows reports "No Internet".
+    /// </summary>
+    static readonly string[] AlwaysRealDns = { "msftncsi.com", "msftconnecttest.com" };
+
+    /// <summary>"us-central-001.totallyacdn.com" → "totallyacdn.com".</summary>
+    public static string ParentDomain(string host)
+    {
+        var labels = host.Trim('.').Split('.');
+        return labels.Length <= 2 ? host.Trim('.') : string.Join('.', labels[^2..]);
+    }
 
     public static string Build(SingBoxOptions o) =>
         BuildNode(o).ToJsonString(new JsonSerializerOptions { WriteIndented = true });
@@ -114,11 +130,20 @@ public static class SingBoxConfig
                 ["stack"] = "mixed",
             });
 
+            // Names are answered at once with a stand-in ("fake") address. When an app connects to it,
+            // sing-box swaps the name back in and the Windscribe server resolves it next to the exit, so a
+            // new name no longer costs a DNS round trip through the proxy before the connection starts.
+            var realDns = AlwaysRealDns
+                .Concat(o.RealDnsDomains)
+                .Concat(o.Hosts.Select(h => ParentDomain(h.Hostname)))
+                .Where(d => d.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(d => (JsonNode)d).ToArray();
             root["dns"] = new JsonObject
             {
                 ["servers"] = new JsonArray
                 {
-                    // DNS-over-HTTPS to 1.1.1.1, carried through the Windscribe proxy.
+                    // DNS-over-HTTPS to 1.1.1.1, carried through the Windscribe proxy (real answers).
                     new JsonObject
                     {
                         ["type"] = "https",
@@ -126,6 +151,20 @@ public static class SingBoxConfig
                         ["server"] = "1.1.1.1",
                         ["detour"] = ProxyTag,
                     },
+                    new JsonObject
+                    {
+                        ["type"] = "fakeip",
+                        ["tag"] = "dns-fake",
+                        ["inet4_range"] = FakeIpRange,
+                    },
+                },
+                ["rules"] = new JsonArray
+                {
+                    // IPv4 only: answer AAAA with "no records" locally instead of asking upstream.
+                    new JsonObject { ["query_type"] = new JsonArray("AAAA"), ["action"] = "predefined", ["rcode"] = "NOERROR" },
+                    new JsonObject { ["domain_suffix"] = new JsonArray(realDns), ["action"] = "route", ["server"] = "dns-remote" },
+                    // Short TTL so stand-in addresses don't linger in app caches after disconnecting.
+                    new JsonObject { ["query_type"] = new JsonArray("A"), ["action"] = "route", ["server"] = "dns-fake", ["rewrite_ttl"] = 60 },
                 },
                 ["final"] = "dns-remote",
                 ["strategy"] = "ipv4_only",
@@ -148,6 +187,8 @@ public static class SingBoxConfig
                 ["final"] = ProxyTag,
                 ["auto_detect_interface"] = true,
                 ["find_process"] = true,
+                // Names sing-box must resolve itself (e.g. the app's direct traffic) get real answers.
+                ["default_domain_resolver"] = "dns-remote",
             };
         }
         else
@@ -158,15 +199,18 @@ public static class SingBoxConfig
         root["inbounds"] = inbounds;
         root["outbounds"] = outbounds;
 
+        var experimental = new JsonObject();
         if (o.ClashApiPort > 0)
-            root["experimental"] = new JsonObject
+            experimental["clash_api"] = new JsonObject
             {
-                ["clash_api"] = new JsonObject
-                {
-                    ["external_controller"] = $"127.0.0.1:{o.ClashApiPort}",
-                    ["secret"] = o.ClashApiSecret ?? "",
-                },
+                ["external_controller"] = $"127.0.0.1:{o.ClashApiPort}",
+                ["secret"] = o.ClashApiSecret ?? "",
             };
+        if (o.Mode == TunnelMode.FullTun)
+            // Keep the name ↔ stand-in address table across engine restarts, so apps that cached an
+            // address keep working after the supervisor restarts sing-box.
+            experimental["cache_file"] = new JsonObject { ["enabled"] = true, ["store_fakeip"] = true };
+        if (experimental.Count > 0) root["experimental"] = experimental;
         return root;
     }
 
