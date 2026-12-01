@@ -347,6 +347,25 @@
                     <TextBlock Text="Search country or city" Foreground="{StaticResource Faint}" Margin="13,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                Visibility="{Binding Filter, Converter={StaticResource VisibleIf}, ConverterParameter=invert}"/>
                 </Grid>
+                <!-- Sort: values are ServerSortMode (0 Default, 1 Ping, 2 A–Z, 3 Z–A) -->
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="20,0,20,8">
+                    <StackPanel.Resources>
+                        <Style TargetType="RadioButton" BasedOn="{StaticResource Tab}">
+                            <Setter Property="Padding" Value="8,3"/>
+                            <Setter Property="FontSize" Value="11.5"/>
+                            <Setter Property="GroupName" Value="sort"/>
+                        </Style>
+                    </StackPanel.Resources>
+                    <TextBlock Text="SORT" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <RadioButton Content="Ping" ToolTip="Fastest first (lowest latency)"
+                                 IsChecked="{Binding SortMode, Converter={StaticResource IntEquals}, ConverterParameter=1}"/>
+                    <RadioButton Content="A–Z" ToolTip="Alphabetical"
+                                 IsChecked="{Binding SortMode, Converter={StaticResource IntEquals}, ConverterParameter=2}"/>
+                    <RadioButton Content="Z–A" ToolTip="Reverse alphabetical"
+                                 IsChecked="{Binding SortMode, Converter={StaticResource IntEquals}, ConverterParameter=3}"/>
+                    <RadioButton Content="Default" ToolTip="Windscribe's own order"
+                                 IsChecked="{Binding SortMode, Converter={StaticResource IntEquals}, ConverterParameter=0}"/>
+                </StackPanel>
 
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="20,8,20,12">
                     <Ellipse Width="6" Height="6" Fill="{Binding Source=1, Converter={StaticResource LevelBrush}, ConverterParameter=ping}" VerticalAlignment="Center"/>

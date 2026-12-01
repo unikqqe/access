@@ -12,11 +12,14 @@ public sealed class LocationItem : Observable
     public string CountryCode => Model.CountryCode;
     public string Flag => FlagEmoji(Model.CountryCode);
     public bool IsExpanded { get => _expanded; set => Set(ref _expanded, value); }
+    /// <summary>Position in Windscribe's server list (the "Default" sort).</summary>
+    public int Index { get; }
 
-    public LocationItem(Location model)
+    public LocationItem(Location model, int index)
     {
         Model = model;
-        DataCenters = new(model.DataCenters.Select(d => new DataCenterItem(this, d)));
+        Index = index;
+        DataCenters = new(model.DataCenters.Select((d, i) => new DataCenterItem(this, d, i)));
     }
 
     public int? BestPing => DataCenters.Where(d => d.PingMs.HasValue).Select(d => d.PingMs).Min();
@@ -39,8 +42,10 @@ public sealed class DataCenterItem : Observable
     public DataCenter Model { get; }
     public string Name => Model.DisplayName;
     public int HostCount => Model.Hosts.Count;
+    /// <summary>Position within its country in Windscribe's server list (the "Default" sort).</summary>
+    public int Index { get; }
 
-    public DataCenterItem(LocationItem parent, DataCenter model) { Parent = parent; Model = model; }
+    public DataCenterItem(LocationItem parent, DataCenter model, int index) { Parent = parent; Model = model; Index = index; }
 
     public int? PingMs
     {

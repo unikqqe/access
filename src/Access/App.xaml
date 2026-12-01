@@ -172,10 +172,11 @@
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Padding" Value="10,8"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="b" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="10,8" Margin="0,0,4,0">
+                        <Border x:Name="b" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}" Margin="0,0,4,0">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>

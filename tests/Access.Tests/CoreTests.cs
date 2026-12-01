@@ -224,3 +224,35 @@ public class HostSelectionTests
     }
 }
 
+public class ServerSortTests
+{
+    sealed record Server(string Name, int? Ping, int Index);
+
+    static readonly Server[] List =
+    {
+        new("Germany", 80, 0),
+        new("canada", null, 1),
+        new("Austria", 40, 2),
+        new("Brazil", 40, 3),
+        new("Denmark", null, 4),
+    };
+
+    static string[] Sorted(ServerSortMode mode) =>
+        List.OrderBy(s => s, ServerSort.Comparer<Server>(mode, s => s.Name, s => s.Ping, s => s.Index)).Select(s => s.Name).ToArray();
+
+    [Fact]
+    public void Default_keeps_windscribes_order() =>
+        Assert.Equal(new[] { "Germany", "canada", "Austria", "Brazil", "Denmark" }, Sorted(ServerSortMode.Default));
+
+    [Fact]
+    public void Ping_is_fastest_first_with_unmeasured_last_and_ties_by_name() =>
+        Assert.Equal(new[] { "Austria", "Brazil", "Germany", "canada", "Denmark" }, Sorted(ServerSortMode.Ping));
+
+    [Fact]
+    public void Name_sorts_ignore_case() =>
+        Assert.Equal(new[] { "Austria", "Brazil", "canada", "Denmark", "Germany" }, Sorted(ServerSortMode.NameAscending));
+
+    [Fact]
+    public void Name_descending_is_reverse_alphabetical() =>
+        Assert.Equal(new[] { "Germany", "Denmark", "canada", "Brazil", "Austria" }, Sorted(ServerSortMode.NameDescending));
+}

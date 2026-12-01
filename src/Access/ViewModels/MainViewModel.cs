@@ -112,6 +112,14 @@ public sealed class MainViewModel : Observable, IDisposable
     }
     void UpdateNoMatches() => NoMatches = Locations.Count > 0 && LocationsView.IsEmpty;
 
+    ServerSortMode _sortMode;
+    /// <summary>Order of the server list (countries, and the cities inside each). Remembered between runs.</summary>
+    public ServerSortMode SortMode
+    {
+        get => _sortMode;
+        set { if (Set(ref _sortMode, value)) { ApplySort(); SaveSetting("sortMode", (int)value); } }
+    }
+
     public DataCenterItem? Selected
     {
         get => _selected;
@@ -169,6 +177,8 @@ public sealed class MainViewModel : Observable, IDisposable
             || l.Name.Contains(Filter, StringComparison.OrdinalIgnoreCase)
             || l.CountryCode.Equals(Filter, StringComparison.OrdinalIgnoreCase)
             || l.DataCenters.Any(d => d.Name.Contains(Filter, StringComparison.OrdinalIgnoreCase)));
+        if (ReadSettings().TryGetValue("sortMode", out var sort) && Enum.IsDefined(typeof(ServerSortMode), sort))
+            _sortMode = (ServerSortMode)sort;
 
         SignInCommand = new RelayCommand(p => SignInAsync(p as string ?? ""), _ => !Busy);
         ToggleConnectCommand = new RelayCommand(_ => ToggleConnectAsync(), _ => SignedIn && (IsActive || Selected != null) && Status != TunnelStatus.Disconnecting);
@@ -215,7 +225,8 @@ public sealed class MainViewModel : Observable, IDisposable
             UpdateAccountText();
             var locs = await _api.GetServerListAsync(_session);
             Locations.Clear();
-            foreach (var l in locs) Locations.Add(new LocationItem(l));
+            for (var i = 0; i < locs.Count; i++) Locations.Add(new LocationItem(locs[i], i));
+            ApplySort();
             _tunnel.KnownProxyHosts = locs.SelectMany(l => l.DataCenters).SelectMany(d => d.Hosts).Select(h => h.Hostname)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             UpdateNoMatches();
@@ -361,6 +372,29 @@ public sealed class MainViewModel : Observable, IDisposable
             finally { gate.Release(); Ui(() => d.Measuring = false); }
         }));
         AppendLog($"Latency measured for {all.Count(d => d.PingMs.HasValue)}/{all.Count} data centers.");
+        // Re-sort once at the end rather than as each ping lands, so the list doesn't keep jumping.
+        if (SortMode == ServerSortMode.Ping) Ui(ApplySort);
+    }
+
+    // ---------- sorting ----------
+
+    void ApplySort()
+    {
+        var cities = ServerSort.Comparer<DataCenterItem>(SortMode, d => d.Name, d => d.PingMs, d => d.Index);
+        var countries = ServerSort.Comparer<LocationItem>(SortMode, l => l.Name, l => l.BestPing, l => l.Index);
+        foreach (var l in Locations) Reorder(l.DataCenters, cities);
+        Reorder(Locations, countries);
+    }
+
+    /// <summary>Sorts in place with Move, so the tree keeps its rows (expanded countries, selection) instead of rebuilding.</summary>
+    static void Reorder<T>(ObservableCollection<T> items, IComparer<T> order)
+    {
+        var sorted = items.OrderBy(x => x, order).ToList();
+        for (var i = 0; i < sorted.Count; i++)
+        {
+            var from = items.IndexOf(sorted[i]);
+            if (from != i) items.Move(from, i);
+        }
     }
 
     // ---------- helpers ----------
@@ -377,16 +411,35 @@ public sealed class MainViewModel : Observable, IDisposable
     {
         try
         {
-            var id = File.Exists(_settingsPath) ? JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(_settingsPath))?.GetValueOrDefault("lastDataCenter") : null;
+            int? id = ReadSettings().TryGetValue("lastDataCenter", out var saved) ? saved : null;
             var match = Locations.SelectMany(l => l.DataCenters).FirstOrDefault(d => d.Model.Id == (id ?? _tunnel.CurrentTarget?.DataCenterId));
             if (match != null) { Selected = match; match.Parent.IsExpanded = true; }
         }
         catch { }
     }
 
-    void SaveSelection(int id)
+    void SaveSelection(int id) => SaveSetting("lastDataCenter", id);
+
+    Dictionary<string, int> ReadSettings()
     {
-        try { Directory.CreateDirectory(AppPaths.DataDir); File.WriteAllText(_settingsPath, JsonSerializer.Serialize(new Dictionary<string, int> { ["lastDataCenter"] = id })); }
+        try
+        {
+            if (File.Exists(_settingsPath))
+                return JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(_settingsPath)) ?? new();
+        }
+        catch { }
+        return new();
+    }
+
+    void SaveSetting(string key, int value)
+    {
+        try
+        {
+            var settings = ReadSettings();
+            settings[key] = value;
+            Directory.CreateDirectory(AppPaths.DataDir);
+            File.WriteAllText(_settingsPath, JsonSerializer.Serialize(settings));
+        }
         catch { }
     }
 
