@@ -34,6 +34,8 @@ public static class SingBoxConfig
 {
     public const string ProxyTag = "proxy";
     public const string DirectTag = "direct";
+    /// <summary>The tunnel adapter's IPv4 address; connections through the tunnel use it as their source.</summary>
+    public const string TunAddressV4 = "172.19.0.1";
 
     public static string Build(SingBoxOptions o) =>
         BuildNode(o).ToJsonString(new JsonSerializerOptions { WriteIndented = true });
@@ -105,7 +107,7 @@ public static class SingBoxConfig
                 ["tag"] = "tun-in",
                 ["interface_name"] = o.TunInterfaceName,
                 // IPv6 is captured too, so nothing leaks over v6; DNS only returns A records.
-                ["address"] = new JsonArray("172.19.0.1/30", "fdfe:dcba:9876::1/126"),
+                ["address"] = new JsonArray($"{TunAddressV4}/30", "fdfe:dcba:9876::1/126"),
                 ["mtu"] = 9000,
                 ["auto_route"] = true,
                 ["strict_route"] = true,

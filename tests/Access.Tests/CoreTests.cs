@@ -160,3 +160,25 @@ public class SingBoxConfigTests
         return d!.FullName;
     }
 }
+
+public class StaleConnectionTests
+{
+    static readonly System.Net.IPAddress Tun = System.Net.IPAddress.Parse(SingBoxConfig.TunAddressV4);
+    static readonly HashSet<int> Keep = new() { 100, 200 };
+
+    static TcpConnection Conn(string local, string remote, int pid = 42, int state = TcpConnection.Established) =>
+        new(state, System.Net.IPAddress.Parse(local), 50000, System.Net.IPAddress.Parse(remote), 443, pid);
+
+    [Fact]
+    public void Resets_internet_connections_opened_on_wifi() =>
+        Assert.True(StaleConnections.ShouldReset(Conn("192.168.1.20", "13.107.42.14"), Tun, Keep));
+
+    [Theory]
+    [InlineData("172.19.0.1", "13.107.42.14", 42, TcpConnection.Established)]   // already in the tunnel
+    [InlineData("192.168.1.20", "13.107.42.14", 100, TcpConnection.Established)] // sing-box / our own process
+    [InlineData("192.168.1.20", "192.168.1.1", 42, TcpConnection.Established)]   // LAN
+    [InlineData("127.0.0.1", "127.0.0.1", 42, TcpConnection.Established)]        // loopback
+    [InlineData("192.168.1.20", "13.107.42.14", 42, 2)]                          // LISTEN, not established
+    public void Leaves_other_connections_alone(string local, string remote, int pid, int state) =>
+        Assert.False(StaleConnections.ShouldReset(Conn(local, remote, pid, state), Tun, Keep));
+}

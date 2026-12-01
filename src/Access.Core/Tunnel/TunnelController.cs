@@ -223,6 +223,8 @@ public sealed class TunnelController : IDisposable
             try { File.Delete(cfgPath); } catch { }
         }
 
+        await ResetConnectionsOutsideTunnelAsync(_state.Pid, ct);
+
         // The adapter is up (traffic is now blocked or tunnelled). Only claim "Connected" once a
         // request has actually made it through the Windscribe server.
         var healthy = await UpstreamHealthyAsync(ct) || await UpstreamHealthyAsync(ct);
@@ -232,6 +234,30 @@ public sealed class TunnelController : IDisposable
             throw new InvalidOperationException("The Windscribe server didn't let traffic through (wrong proxy credentials, or server down). " + TailLog(8));
         else
             SetStatus(TunnelStatus.Reconnecting, "Engine restarted, but the Windscribe server isn't answering yet — internet blocked until it does.");
+    }
+
+    /// <summary>
+    /// Connections opened before the tunnel (or while the engine was down) stay on Wi-Fi/Ethernet for
+    /// as long as they live. Reset them so their apps reconnect through the tunnel.
+    /// </summary>
+    async Task ResetConnectionsOutsideTunnelAsync(int enginePid, CancellationToken ct)
+    {
+        try
+        {
+            var tun = IPAddress.Parse(SingBoxConfig.TunAddressV4);
+            if (!await StaleConnections.WaitForTunnelRouteAsync(tun, TimeSpan.FromSeconds(5), ct))
+                Log?.Invoke("The tunnel's route didn't show up within 5 s; resetting old connections anyway.");
+            // Keep sing-box's own connections to the Windscribe servers, and ours (routed direct by design).
+            var keep = new HashSet<int> { enginePid, Environment.ProcessId };
+            var (reset, failed) = StaleConnections.ResetOutsideTunnel(tun, keep);
+            if (reset > 0 || failed > 0)
+                Log?.Invoke($"Reset {reset} connection(s) opened outside the tunnel so they reconnect through it"
+                    + (failed > 0 ? $"; {failed} couldn't be reset." : "."));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log?.Invoke("Couldn't reset connections opened before the tunnel: " + ex.Message);
+        }
     }
 
     // ---------------- supervision ----------------
