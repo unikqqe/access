@@ -1,8 +1,7 @@
 ﻿<Application x:Class="Access.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:v="clr-namespace:Access.Views"
-             StartupUri="MainWindow.xaml">
+             xmlns:v="clr-namespace:Access.Views">
     <Application.Resources>
         <!-- ===== fonts (Geist, SIL OFL; see Assets/Fonts/OFL.txt) ===== -->
         <FontFamily x:Key="Mono">pack://application:,,,/Assets/Fonts/#Geist Mono, Cascadia Mono, Consolas</FontFamily>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254" role="img" aria-labelledby="title">
+  <title id="title">Blue cursive a on black</title>
+  <defs>
+    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="370" y1="410" x2="906" y2="825">
+      <stop stop-color="#0049fc"/>
+      <stop offset=".52" stop-color="#0077fc"/>
+      <stop offset="1" stop-color="#008ffa"/>
+    </linearGradient>
+  </defs>
+  <rect width="1254" height="1254" rx="128" fill="#030303"/>
+  <path fill="url(#blue)" fill-rule="evenodd" d="
+    M 637 336.5
+    C 734 335.5 783 393 782.4 486
+    C 782.4 561 747.3 612 747.3 684
+    C 747.3 717 755 736.8 776 736.8
+    C 800 736.8 827 711.2 854 679.5
+    C 879 650.1 897.6 625.6 930.2 625.6
+    C 959.7 625.6 982.8 648.5 982.8 681.4
+    C 982.8 700.4 975.1 718.1 965 737.3
+    C 928 807.7 850 895.2 763.1 895.2
+    C 690.1 895.2 634.8 851.1 634.8 753
+    C 578 825.8 501.9 902 420.7 902
+    C 335.1 902 268.9 830.4 268.9 720.2
+    C 268.9 551.1 451.2 338.4 637 336.5
+    Z
+    M 634.7 452
+    C 548.9 452 401.4 608.8 401.4 709.6
+    C 401.4 741.4 413.4 762.1 439.2 762.1
+    C 525.2 762.1 665.4 570 665.4 484.5
+    C 665.4 462.9 654.2 452 634.7 452
+    Z"/>
+</svg>

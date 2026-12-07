@@ -35,16 +35,18 @@ The app isn't code-signed, so Windows may show **Windows protected your PC** the
 
 Keep all the extracted files together. For a desktop shortcut, right-click `Access.exe` and choose **Show more options → Send to → Desktop** (on Windows 10, just **Send to → Desktop**).
 
-**Update:** disconnect and close Access, then replace the folder with the one from the new zip. Your sign-in and settings are stored separately, so they are kept.
+**Update:** disconnect and quit Access (right-click its icon in the notification area, then **Quit**), then replace the folder with the one from the new zip. Your sign-in and settings are stored separately, so they are kept.
 
-**Uninstall:** click **Disconnect**, then **Sign Out**, and close Access. Delete the `Access` folder, any shortcut you made and `%APPDATA%\Access`.
+**Uninstall:** click **Disconnect**, then **Sign Out**, and quit Access from its notification-area icon. Delete the `Access` folder, any shortcut you made and `%APPDATA%\Access`.
 
 ## Use
 
 1. Sign in with your Windscribe username and password. If Windscribe shows a puzzle, drag the piece into place.
 2. Pick a location in the **Servers** list on the right. Ping times are measured automatically, and clicking a country picks its fastest city.
 3. Press **Connect**. The button turns into a red **Disconnect** while you are connected. The status card at the lower left shows your new public IP and city, live speed and data used.
+   - **To change servers while connected**, pick another one in the list and press **Switch**. The tunnel stays up the whole time. Your traffic stays on the current server until the new one answers, then moves over, so nothing goes out over your normal connection in between. If the new server doesn't answer, you stay where you were.
 4. **Turn off the Windscribe extension in Edge** while connected, or Edge goes through two proxies. The app warns you if it sees this.
+5. Close the window when you're done with it. Access keeps running in the notification area (the **Show hidden icons** arrow on the taskbar), so the connection stays up and supervised. Click the icon to bring the window back. To exit, right-click the icon and choose **Quit**.
 
 ## What it covers
 
@@ -54,9 +56,10 @@ Keep all the extracted files together. For a desktop shortcut, right-click `Acce
 | **DNS** | Kept inside the proxy, so it doesn't leak. Apps get a temporary stand-in address and the Windscribe server resolves the real name. Lookups that need a real answer, such as Windows' connectivity check, use DNS over HTTPS through the proxy. |
 | **UDP** | **Not covered** (many games, voice and video calls). Windscribe's HTTPS proxies can't carry it, so it is **blocked** while connected to avoid exposing your real IP. Browsers fall back to TCP automatically. |
 
-- **Kill switch:** if the Windscribe server stops responding, internet stays blocked until it recovers. The app fails over between servers in the same city. Only **Disconnect** restores your normal connection.
-- **Closing the window** while connected asks whether to keep the tunnel running. If you keep it, reopen Access later to disconnect.
-- **Limit:** if the engine process itself crashes, traffic goes **direct** until the app restarts it. The restart usually takes a second or two, but it isn't guaranteed. The status reads **Not Protected** the whole time, and the event is logged.
+- **Kill switch:** if the Windscribe server stops responding, internet stays blocked until it recovers. The app fails over between servers in the same city, and you can **Switch** to another city without unblocking. Only **Disconnect** restores your normal connection.
+- **Quitting** (right-click the notification-area icon, then **Quit**) while connected asks whether to keep the tunnel running. If you keep it, reopen Access later to disconnect. Closing the window doesn't quit; it only hides the window.
+- **How it's built:** two sing-box processes. The *tunnel engine* owns the network adapter, DNS and the kill switch and runs for as long as you're connected. A *server engine* carries traffic to one Windscribe location; switching starts a new one next to it and stops the old one. If a server engine crashes, traffic is blocked until the app restarts it.
+- **Limit:** if the tunnel engine itself crashes, traffic goes **direct** until the app restarts it. The restart usually takes a second or two, but it isn't guaranteed. The status reads **Not Protected** the whole time, and the event is logged.
 
 ## Troubleshooting
 
@@ -67,7 +70,7 @@ Keep all the extracted files together. For a desktop shortcut, right-click `Acce
 | Tab | What it shows |
 | --- | --- |
 | **Activity** | What the app did: sign-in, servers chosen, health checks, failovers and errors. Also saved to `%APPDATA%\Access\access.log`, which rotates at 1 MB to `access.log.old`. |
-| **Engine log** | The last 200 lines of sing-box's own log (`%APPDATA%\Access\run\sing-box.log`). |
+| **Engine log** | The last 200 lines of the tunnel engine's log (`%APPDATA%\Access\run\sing-box.log`) and of the current server engine's (`sing-box-server-a.log` or `-b.log` in the same folder). |
 | **Diagnostics** | App and Windows version, admin status, engine path, version and PID, local ports, the target data center and the IPs its servers resolved to, the last health check, the API domain in use, and the last errors. |
 
 **Reporting a bug:** click **Copy Diagnostics** and paste the result. It includes the diagnostics plus the last 80 lines of both logs. Proxy credentials, the session token and the local API secret are replaced with `***`.

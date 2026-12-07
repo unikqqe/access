@@ -25,6 +25,7 @@ public static class LatencyProbe
             var addrs = await Dns.GetHostAddressesAsync(hostname, AddressFamily.InterNetwork, dnsCts.Token);
             if (addrs.Length == 0) return null;
             addr = addrs[0]; // the same address the tunnel would use
+            KnownAddresses.Remember(hostname, addr.ToString());
         }
         catch { return null; }
 

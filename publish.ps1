@@ -8,7 +8,7 @@ $project = Join-Path $root 'src\Access\Access.csproj'
 $dist = Join-Path $root 'dist'
 if ($Zip) { $dist = Join-Path $root 'artifacts\Access' }
 
-if (-not $Zip -and (Get-Process Access -ErrorAction SilentlyContinue)) { throw 'Close Access before publishing.' }
+if (-not $Zip -and (Get-Process Access -ErrorAction SilentlyContinue)) { throw 'Quit Access before publishing (right-click its notification-area icon, then Quit).' }
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 
 dotnet publish $project -c Release -r win-x64 --self-contained true `

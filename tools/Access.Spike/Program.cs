@@ -91,7 +91,7 @@ try
 {
     File.WriteAllText(cfgPath, SingBoxConfig.Build(new SingBoxOptions
     {
-        Hosts = resolved, Credentials = creds, Mode = TunnelMode.ProbeOnly, ProbePort = 20808,
+        Hosts = resolved, Credentials = creds, ListenPort = 20808,
     }));
     var (chk, chkOut) = await Run(singBox, $"check -c \"{cfgPath}\"", null);
     Console.WriteLine(chk == 0 ? "  config check: OK" : $"  config check FAILED: {chkOut}");

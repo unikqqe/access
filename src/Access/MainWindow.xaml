@@ -265,6 +265,7 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <Border Background="{StaticResource Panel2}" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="14,0">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -283,7 +284,12 @@
                                         </TextBlock>
                                     </StackPanel>
                                 </Border>
-                                <Button Grid.Column="1" Margin="-1,0,0,0" Content="{Binding ConnectButtonText}" Command="{Binding ToggleConnectCommand}"
+                                <!-- While connected, picking another server offers to move the tunnel there without dropping it. -->
+                                <Button Grid.Column="1" Margin="-1,0,0,0" Content="Switch" Command="{Binding SwitchCommand}"
+                                        Style="{StaticResource Primary}" Padding="18,0" MinWidth="96" FontSize="13"
+                                        ToolTip="{Binding SwitchToolTip}"
+                                        Visibility="{Binding ShowSwitch, Converter={StaticResource VisibleIf}}"/>
+                                <Button Grid.Column="2" Margin="-1,0,0,0" Content="{Binding ConnectButtonText}" Command="{Binding ToggleConnectCommand}"
                                         Style="{StaticResource ConnectBtn}"/>
                             </Grid>
                         </StackPanel>

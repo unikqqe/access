@@ -58,6 +58,7 @@ public sealed class MainViewModel : Observable, IDisposable
             OnPropertyChanged(nameof(ShowGlow));
             OnPropertyChanged(nameof(ServerCountry));
             OnPropertyChanged(nameof(ServerText));
+            OnPropertyChanged(nameof(ShowSwitch));
         }
     }
     public string StatusTitle => Status switch
@@ -67,19 +68,20 @@ public sealed class MainViewModel : Observable, IDisposable
         TunnelStatus.Reconnecting => "Reconnecting…",
         TunnelStatus.NotProtected => "Not Protected",
         TunnelStatus.Disconnecting => "Disconnecting…",
+        TunnelStatus.Switching => "Switching…",
         TunnelStatus.Error => "Couldn't Connect",
         _ => "Not Connected",
     };
     /// <summary>Tunnel is up or being brought up (kill switch engaged).</summary>
-    public bool IsActive => Status is TunnelStatus.Connected or TunnelStatus.Connecting or TunnelStatus.Reconnecting or TunnelStatus.NotProtected;
+    public bool IsActive => Status is TunnelStatus.Connected or TunnelStatus.Connecting or TunnelStatus.Reconnecting or TunnelStatus.NotProtected or TunnelStatus.Switching;
     public string ConnectButtonText => IsActive ? "Disconnect" : "Connect";
     /// <summary>The status card's bottom glow: green when connected, amber while reconnecting (colour is picked in the view).</summary>
-    public bool ShowGlow => Status is TunnelStatus.Connected or TunnelStatus.Reconnecting;
+    public bool ShowGlow => Status is TunnelStatus.Connected or TunnelStatus.Reconnecting or TunnelStatus.Switching;
     /// <summary>0 off, 1 working, 2 connected, 3 blocked/problem, 4 NOT protected.</summary>
     public int StatusLevel => Status switch
     {
         TunnelStatus.Connected => 2,
-        TunnelStatus.Connecting or TunnelStatus.Disconnecting => 1,
+        TunnelStatus.Connecting or TunnelStatus.Disconnecting or TunnelStatus.Switching => 1,
         TunnelStatus.Reconnecting or TunnelStatus.Error => 3,
         TunnelStatus.NotProtected => 4,
         _ => 0,
@@ -130,13 +132,19 @@ public sealed class MainViewModel : Observable, IDisposable
             if (old != null) old.IsSelected = false;
             if (value != null) value.IsSelected = true;
             OnPropertyChanged(nameof(ServerCountry)); OnPropertyChanged(nameof(ServerText));
+            OnPropertyChanged(nameof(ShowSwitch)); OnPropertyChanged(nameof(SwitchToolTip));
         }
     }
 
-    // Server the tunnel is using (or bringing up). Set before ConnectAsync, because the controller
-    // only knows its target once the engine has started; after a reattach it comes from the controller.
+    // Server the tunnel is using (or bringing up). The controller knows it once its engines are up (and
+    // after a reattach or a server switch); while connecting, it's the one ConnectAsync was given.
     ConnectTarget? _activeTarget;
-    ConnectTarget? ActiveTarget => IsActive ? _activeTarget ?? _tunnel.CurrentTarget : null;
+    ConnectTarget? ActiveTarget => IsActive ? _tunnel.CurrentTarget ?? _activeTarget : null;
+
+    /// <summary>Connected, and a different server is picked in the list: offer to move the tunnel there.</summary>
+    public bool ShowSwitch => IsActive && Status != TunnelStatus.Connecting && Selected != null && Selected.Model.Id != ActiveTarget?.DataCenterId;
+    public string SwitchToolTip => Selected == null ? "" :
+        $"Move the tunnel to {Selected.Parent.Name} – {Selected.Name}. It stays up while it switches, so nothing goes out unprotected.";
 
     // The server box: the server in use while connected, otherwise the one picked in the list.
     // Windows fonts have no flag glyphs; the view turns the country code into a bundled flag image.
@@ -147,6 +155,7 @@ public sealed class MainViewModel : Observable, IDisposable
     // ---------- commands ----------
     public RelayCommand SignInCommand { get; }
     public RelayCommand ToggleConnectCommand { get; }
+    public RelayCommand SwitchCommand { get; }
     public RelayCommand RefreshPingsCommand { get; }
     public RelayCommand SignOutCommand { get; }
     public RelayCommand ResetNetworkCommand { get; }
@@ -182,6 +191,7 @@ public sealed class MainViewModel : Observable, IDisposable
 
         SignInCommand = new RelayCommand(p => SignInAsync(p as string ?? ""), _ => !Busy);
         ToggleConnectCommand = new RelayCommand(_ => ToggleConnectAsync(), _ => SignedIn && (IsActive || Selected != null) && Status != TunnelStatus.Disconnecting);
+        SwitchCommand = new RelayCommand(_ => SwitchAsync(), _ => SignedIn && ShowSwitch && Status is TunnelStatus.Connected or TunnelStatus.Reconnecting);
         RefreshPingsCommand = new RelayCommand(_ => MeasurePingsAsync());
         SignOutCommand = new RelayCommand(_ => SignOutAsync());
         ResetNetworkCommand = new RelayCommand(_ => ResetNetworkAsync());
@@ -315,19 +325,10 @@ public sealed class MainViewModel : Observable, IDisposable
         if (Selected == null || _stored == null) return;
         try
         {
-            // Refresh proxy credentials (they can rotate); fall back to the saved ones offline.
-            var creds = new ProxyCredentials(_stored.ProxyUsername, _stored.ProxyPassword);
-            try
-            {
-                var fresh = await _api.GetServerCredentialsAsync(_stored.SessionAuthHash);
-                if (fresh != creds) { creds = fresh; _stored = _stored with { ProxyUsername = fresh.Username, ProxyPassword = fresh.Password }; _secrets.Save(_stored); }
-            }
-            catch (Exception ex) { AppendLog("Using saved proxy credentials (" + ex.Message + ")"); }
-
+            var creds = await ProxyCredentialsAsync();
             var dc = Selected;
             SaveSelection(dc.Model.Id);
-            var hosts = dc.Model.TunnelHostnames;
-            _activeTarget = new ConnectTarget(dc.Parent.Name, dc.Parent.CountryCode, dc.Model.Id, dc.Name, hosts);
+            _activeTarget = TargetFor(dc);
             await _tunnel.ConnectAsync(_activeTarget, creds);
         }
         catch (Exception ex)
@@ -337,6 +338,47 @@ public sealed class MainViewModel : Observable, IDisposable
             StatusText = "The reason is shown below. Troubleshoot has the full log.";
             ReportError("Connect failed: " + ex.Message);
         }
+    }
+
+    /// <summary>Moves the running tunnel to the server picked in the list, without taking it down.</summary>
+    async Task SwitchAsync()
+    {
+        Banner = "";
+        if (Selected is not { } dc || _stored == null) return;
+        try
+        {
+            // Bounded: with the current server down, Windscribe's API may not answer, and that is
+            // exactly when switching matters.
+            var creds = await ProxyCredentialsAsync(TimeSpan.FromSeconds(4));
+            var target = TargetFor(dc);
+            await _tunnel.SwitchAsync(target, creds);
+            _activeTarget = target;
+            SaveSelection(dc.Model.Id);
+        }
+        catch (OperationCanceledException) { AppendLog("Server switch cancelled."); }   // e.g. Disconnect pressed meanwhile
+        // The tunnel is still up on the previous server (or still blocked, if that one is down).
+        catch (Exception ex) { ReportError("Couldn't switch servers: " + ex.Message); }
+        finally
+        {
+            OnPropertyChanged(nameof(ServerCountry)); OnPropertyChanged(nameof(ServerText)); OnPropertyChanged(nameof(ShowSwitch));
+        }
+    }
+
+    static ConnectTarget TargetFor(DataCenterItem dc) =>
+        new(dc.Parent.Name, dc.Parent.CountryCode, dc.Model.Id, dc.Name, dc.Model.TunnelHostnames);
+
+    /// <summary>Fresh proxy credentials (they can rotate); the saved ones if Windscribe can't be reached.</summary>
+    async Task<ProxyCredentials> ProxyCredentialsAsync(TimeSpan? timeout = null)
+    {
+        var creds = new ProxyCredentials(_stored!.ProxyUsername, _stored.ProxyPassword);
+        try
+        {
+            using var cts = new CancellationTokenSource(timeout ?? Timeout.InfiniteTimeSpan);
+            var fresh = await _api.GetServerCredentialsAsync(_stored.SessionAuthHash, cts.Token);
+            if (fresh != creds) { creds = fresh; _stored = _stored with { ProxyUsername = fresh.Username, ProxyPassword = fresh.Password }; _secrets.Save(_stored); }
+        }
+        catch (Exception ex) { AppendLog("Using saved proxy credentials (" + ex.Message + ")"); }
+        return creds;
     }
 
     async Task RefreshExitAsync()
@@ -464,9 +506,18 @@ public sealed class MainViewModel : Observable, IDisposable
 
     void RefreshTroubleshoot()
     {
-        EngineLogText = _tunnel.TailLog(200) is { Length: > 0 } t ? t : "The engine hasn't written a log yet. It starts when you connect.";
+        EngineLogText = EngineLogs(200) is { Length: > 0 } t ? t : "The engine hasn't written a log yet. It starts when you connect.";
         DiagnosticsText = BuildDiagnostics();
         if (_engineVersion == null) _ = LoadEngineVersionAsync();
+    }
+
+    /// <summary>The tunnel engine's log, then the log of the engine for the current server.</summary>
+    string EngineLogs(int lines)
+    {
+        var front = _tunnel.TailLog(lines);
+        var server = _tunnel.TailUpstreamLog(lines);
+        if (server.Length == 0) return front;
+        return $"== Tunnel engine ==\n{(front.Length > 0 ? front : "(empty)")}\n\n== Server engine ==\n{server}";
     }
 
     async Task LoadEngineVersionAsync()
@@ -502,6 +553,7 @@ public sealed class MainViewModel : Observable, IDisposable
         sb.AppendLine($"Data folder:       {AppPaths.DataDir}");
         sb.AppendLine($"App log:           {AppLog.FilePath}");
         sb.AppendLine($"Engine log:        {t.LogPath}");
+        sb.AppendLine($"Server engine log: {t.UpstreamLogPath ?? "—"}");
         sb.AppendLine();
         sb.AppendLine("-- Engine (sing-box) --");
         sb.AppendLine($"Path:              {t.EnginePath}");
@@ -510,6 +562,7 @@ public sealed class MainViewModel : Observable, IDisposable
         sb.AppendLine($"Process ID:        {t.EnginePid?.ToString() ?? "— (not running)"}");
         sb.AppendLine($"Started:           {Local(t.EngineStartedUtc)}");
         sb.AppendLine($"Local ports:       API {t.ApiPort?.ToString() ?? "—"}, probe {t.ProbePort?.ToString() ?? "—"}");
+        sb.AppendLine($"Server engine:     {(t.UpstreamPid is { } up ? $"PID {up}, port {t.UpstreamPort}, started {Local(t.UpstreamStartedUtc)}" : "— (not running)")}");
         sb.AppendLine($"Restarts:          {t.EngineRestarts}");
         sb.AppendLine($"Windscribe app:    {(Process.GetProcessesByName("Windscribe").Length > 0 ? "RUNNING (conflicts with Access)" : "not running")}");
         sb.AppendLine();
@@ -540,7 +593,7 @@ public sealed class MainViewModel : Observable, IDisposable
         RefreshTroubleshoot();
         var report = DiagnosticsText
                      + "\n-- Activity log (last 80 lines) --\n" + AppLog.Tail(80)
-                     + "\n\n-- Engine log (last 80 lines) --\n" + (_tunnel.TailLog(80) is { Length: > 0 } e ? e : "(empty)") + "\n";
+                     + "\n\n-- Engine logs (last 80 lines each) --\n" + (EngineLogs(80) is { Length: > 0 } e ? e : "(empty)") + "\n";
         try
         {
             Clipboard.SetText(RedactSecrets(report));
