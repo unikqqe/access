@@ -22,7 +22,8 @@ public sealed class VisibleIf : IValueConverter
 /// <summary>Maps a small integer level to a brush (status dot, ping colour).</summary>
 public sealed class LevelBrush : IValueConverter
 {
-    static readonly Brush Grey = Freeze(0x5A, 0x5A, 0x62), Green = Freeze(0x5C, 0xD6, 0x8D), Amber = Freeze(0xE9, 0xB4, 0x4C), Red = Freeze(0xF0, 0x71, 0x6E), Blue = Freeze(0x7C, 0x8F, 0xD6);
+    // The BorderStrong, Ok, Warn, Danger and Info tokens from App.xaml.
+    static readonly Brush Grey = Freeze(0x48, 0x48, 0x48), Green = Freeze(0x55, 0xD6, 0x9F), Amber = Freeze(0xF2, 0xBD, 0x68), Red = Freeze(0xF0, 0x73, 0x8F), Blue = Freeze(0x7C, 0xC4, 0xF0);
     static Brush Freeze(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
 
     public object Convert(object? value, Type t, object? p, CultureInfo c)

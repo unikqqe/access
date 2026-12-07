@@ -26,7 +26,7 @@ public sealed class MainViewModel : Observable, IDisposable
     (string User, string Pass, string? Token)? _pendingLogin;
 
     // ---------- bindable state ----------
-    bool _signedIn, _busy, _edgeWarning, _showLog, _bannerIsError, _noMatches;
+    bool _signedIn, _busy, _edgeWarning, _showLog, _bannerIsError, _noMatches, _resettingNetwork;
     int _troubleshootTab;
     string _username = "", _signInError = "", _statusText = IdleText, _exitText = "", _upText = "", _downText = "",
            _accountText = "", _filter = "", _banner = "", _lastError = "", _diagnosticsText = "", _engineLogText = "";
@@ -95,6 +95,8 @@ public sealed class MainViewModel : Observable, IDisposable
     public bool EdgeWarning { get => _edgeWarning; set => Set(ref _edgeWarning, value); }
     public string Banner { get => _banner; set { if (Set(ref _banner, value) && value.Length == 0) BannerIsError = false; } }
     public bool BannerIsError { get => _bannerIsError; set => Set(ref _bannerIsError, value); }
+    public bool ResettingNetwork { get => _resettingNetwork; set { if (Set(ref _resettingNetwork, value)) OnPropertyChanged(nameof(ResetNetworkLabel)); } }
+    public string ResetNetworkLabel => ResettingNetwork ? "Resetting…" : "Reset network";
     /// <summary>The Troubleshoot panel (activity log, engine log, diagnostics) is open.</summary>
     public bool ShowLog { get => _showLog; set => Set(ref _showLog, value); }
     /// <summary>0 activity, 1 engine log, 2 diagnostics.</summary>
@@ -394,8 +396,21 @@ public sealed class MainViewModel : Observable, IDisposable
 
     async Task ResetNetworkAsync()
     {
-        await _tunnel.DisconnectAsync();
-        try { Process.Start(new ProcessStartInfo("ipconfig", "/flushdns") { CreateNoWindow = true, UseShellExecute = false })?.WaitForExit(5000); } catch { }
+        // The reset itself is usually instant, which made the button feel like it did nothing. Show
+        // "Resetting…" for at least 1.5 s; the delay runs alongside the real work, not after it.
+        ResettingNetwork = true;
+        var minimum = Task.Delay(1500);
+        try
+        {
+            await _tunnel.DisconnectAsync();
+            // Off the UI thread so the window keeps painting while ipconfig runs.
+            await Task.Run(() =>
+            {
+                try { Process.Start(new ProcessStartInfo("ipconfig", "/flushdns") { CreateNoWindow = true, UseShellExecute = false })?.WaitForExit(5000); } catch { }
+            });
+            await minimum;
+        }
+        finally { ResettingNetwork = false; }
         Banner = "Tunnel stopped and DNS cache flushed. Your normal connection is back.";
         AppendLog("Network reset.");
     }

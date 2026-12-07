@@ -25,6 +25,22 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+#if DEBUG
+        // Dev aid: render every flag to one PNG and exit (see Views/FlagSheet.cs).
+        if (e.Args is ["--flag-sheet", var sheetPath])
+        {
+            Views.FlagSheet.Write(sheetPath);
+            Shutdown();
+            return;
+        }
+        // Dev aid: screenshot the window's states with sample data, beside a running Access (Views/UiPreview.cs).
+        if (e.Args is ["--ui-preview", var previewFolder])
+        {
+            Views.UiPreview.Run(previewFolder);
+            Shutdown();
+            return;
+        }
+#endif
         _instance = new Mutex(true, InstanceName, out bool first);
         _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + "-show");
         if (!first)
@@ -76,7 +92,7 @@ public partial class App : Application
             "Access", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
-    /// <summary>Asks Windows 10 (20H1+) / 11 to draw the title bar dark (black on Windows 11) to match the window.</summary>
+    /// <summary>Asks Windows 10 (20H1+) / 11 to draw the title bar dark (the page colour on Windows 11) to match the window.</summary>
     public static void UseDarkTitleBar(Window w)
     {
         try
@@ -85,8 +101,8 @@ public partial class App : Application
             int on = 1;
             if (DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int)) != 0)   // DWMWA_USE_IMMERSIVE_DARK_MODE
                 DwmSetWindowAttribute(hwnd, 19, ref on, sizeof(int));        // pre-20H1 value
-            int black = 0x000000;                                            // COLORREF, matches the window
-            DwmSetWindowAttribute(hwnd, 35, ref black, sizeof(int));         // DWMWA_CAPTION_COLOR (Windows 11)
+            int page = 0x141414;                                             // COLORREF of Bg (#141414)
+            DwmSetWindowAttribute(hwnd, 35, ref page, sizeof(int));          // DWMWA_CAPTION_COLOR (Windows 11)
         }
         catch { /* cosmetic only */ }
     }

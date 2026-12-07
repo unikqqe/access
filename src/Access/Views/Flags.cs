@@ -9,16 +9,17 @@ using System.Xml.Linq;
 namespace Access.Views;
 
 /// <summary>
-/// Country code → flag drawn from a simple SVG in Assets/Flags.
-/// Windows fonts can't draw flag emoji, so the app ships its own flags. Unknown codes leave Source null,
-/// and the template shows the code as a badge instead.
+/// Country code → a flat 4:3 squircle flag drawn from a simple SVG in Assets/Flags.
+/// Windows fonts can't draw flag emoji, so the app ships its own flags. Every flag fills the same squircle
+/// (cover-cropped, so wide and square flags end up the same shape), with a faint inner rim so white fields
+/// keep an edge on the dark UI. Unknown codes get a neutral squircle with the code written on it.
 /// At this size, letting WPF draw the vector straight into the layout softens thin stripes, so the flag is
 /// rendered to exactly the pixels it covers on the current monitor and drawn 1:1.
 /// </summary>
 public sealed class FlagIcon : Image
 {
-    // The box (in DIPs) each flag is fitted into, keeping its own aspect ratio.
-    const double BoxWidth = 22, BoxHeight = 16;
+    // The box (in DIPs) every flag fills: 4:3.
+    public const double BoxWidth = 20, BoxHeight = 15;
 
     public static readonly DependencyProperty CodeProperty = DependencyProperty.Register(
         nameof(Code), typeof(string), typeof(FlagIcon), new PropertyMetadata(null, (d, _) => ((FlagIcon)d).Refresh()));
@@ -32,10 +33,20 @@ public sealed class FlagIcon : Image
     static readonly Dictionary<string, FlagSvg.Flag?> Originals = new();
     static readonly Dictionary<(string, int, int), BitmapSource> Sized = new();
 
+    // Wide flags whose emblem sits at the hoist: crop from the left edge instead of the centre,
+    // so the canton / triangle / band that identifies them stays in the squircle.
+    static readonly HashSet<string> HoistCrop =
+    [
+        "us", "um", "lr", "my", "au", "nz", "fj", "tv", "ck", "nu", "ky", "vg", "ms", "bm", "ai", "fk", "gs",
+        "sh", "tc", "ws", "ph", "cu", "bs", "jo", "sd", "kw", "ae", "qa",
+    ];
+
     public FlagIcon()
     {
         Stretch = Stretch.Fill;
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
+        Width = BoxWidth;
+        Height = BoxHeight;
         // The monitor's DPI is only certain once the element is in a window.
         Loaded += (_, _) => Refresh();
     }
@@ -50,24 +61,42 @@ public sealed class FlagIcon : Image
 
     void Refresh(DpiScale dpi)
     {
-        var code = Code?.Trim().ToLowerInvariant();
-        if (code == "uk") code = "gb";
-        if (string.IsNullOrEmpty(code) || Original(code) is not { } flag)
-        {
-            Source = null;
-            return;
-        }
-
-        var fit = Math.Min(BoxWidth * dpi.DpiScaleX / flag.Width, BoxHeight * dpi.DpiScaleY / flag.Height);
-        var width = Math.Max(1, (int)Math.Round(flag.Width * fit));
-        var height = Math.Max(1, (int)Math.Round(flag.Height * fit));
-        if (!Sized.TryGetValue((code, width, height), out var bitmap))
-            Sized[(code, width, height)] = bitmap = flag.Render(width, height);
-
+        var width = Math.Max(1, (int)Math.Round(BoxWidth * dpi.DpiScaleX));
+        var height = Math.Max(1, (int)Math.Round(BoxHeight * dpi.DpiScaleY));
         Width = width / dpi.DpiScaleX;
         Height = height / dpi.DpiScaleY;
-        Source = bitmap;
+        Source = string.IsNullOrWhiteSpace(Code) ? null : Render(Code, width, height);
     }
+
+    /// <summary>The squircle flag for <paramref name="code"/> at exactly width × height device pixels.</summary>
+    public static BitmapSource Render(string code, int width, int height)
+    {
+        code = Normalize(code);
+        if (Sized.TryGetValue((code, width, height), out var bitmap)) return bitmap;
+        bitmap = Original(code) is { } flag
+            ? flag.Render(width, height, HoistCrop.Contains(code) ? 0 : 0.5, contain: flag.Width < flag.Height)
+            : FlagSvg.RenderBadge(code.ToUpperInvariant(), width, height);
+        return Sized[(code, width, height)] = bitmap;
+    }
+
+    static string Normalize(string code)
+    {
+        code = code.Trim().ToLowerInvariant();
+        return code == "uk" ? "gb" : code;
+    }
+
+#if DEBUG
+    /// <summary>Every code that has a bundled flag (for the debug contact sheet).</summary>
+    public static IEnumerable<string> BundledCodes()
+    {
+        var assembly = typeof(FlagIcon).Assembly;
+        using var stream = assembly.GetManifestResourceStream(assembly.GetName().Name + ".g.resources")!;
+        using var reader = new System.Resources.ResourceReader(stream);
+        foreach (System.Collections.DictionaryEntry entry in reader)
+            if (entry.Key is string key && key.StartsWith("assets/flags/") && key.EndsWith(".svg"))
+                yield return key["assets/flags/".Length..^".svg".Length];
+    }
+#endif
 
     static FlagSvg.Flag? Original(string code)
     {
@@ -97,21 +126,45 @@ static class FlagSvg
         public double Width => viewBox.Width;
         public double Height => viewBox.Height;
 
-        public BitmapSource Render(int width, int height)
+        /// <summary>
+        /// Draws the flag into a width × height squircle. By default it covers the squircle (cropping the
+        /// overflow; <paramref name="anchorX"/> 0 keeps the hoist edge, 0.5 the centre). With
+        /// <paramref name="contain"/> the whole flag is fitted on a white field instead (for Nepal's pennant).
+        /// </summary>
+        public BitmapSource Render(int width, int height, double anchorX = 0.5, bool contain = false)
         {
-            var visual = new DrawingVisual();
-            using (var dc = visual.RenderOpen())
+            var scale = contain
+                ? Math.Min(width / viewBox.Width, height / viewBox.Height)
+                : Math.Max(width / viewBox.Width, height / viewBox.Height);
+            var x = (width - viewBox.Width * scale) * (contain ? 0.5 : anchorX);
+            var y = (height - viewBox.Height * scale) * 0.5;
+
+            return Squircle.Paint(width, height, dc =>
             {
-                dc.PushClip(new RectangleGeometry(new Rect(0, 0, width, height)));
-                dc.PushTransform(new ScaleTransform(width / viewBox.Width, height / viewBox.Height));
+                if (contain) dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, height));
+                dc.PushTransform(new TranslateTransform(x, y));
+                dc.PushTransform(new ScaleTransform(scale, scale));
                 dc.PushTransform(new TranslateTransform(-viewBox.X, -viewBox.Y));
                 dc.DrawDrawing(drawing);
-            }
-            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(visual);
-            bitmap.Freeze();
-            return bitmap;
+                dc.Pop(); dc.Pop(); dc.Pop();
+            });
         }
+    }
+
+    /// <summary>A neutral squircle with a short code on it, for countries without a bundled flag.</summary>
+    public static BitmapSource RenderBadge(string text, int width, int height)
+    {
+        var fill = Application.Current?.TryFindResource("SurfaceMuted") as Brush ?? new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x24));
+        var ink = Application.Current?.TryFindResource("Muted") as Brush ?? new SolidColorBrush(Color.FromRgb(0x8C, 0x8C, 0x8C));
+        var family = Application.Current?.TryFindResource("Mono") as FontFamily ?? new FontFamily("Consolas");
+        var label = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(family, FontStyles.Normal, FontWeights.Medium, FontStretches.Normal),
+            7.5 * height / FlagIcon.BoxHeight, ink, 1.0);
+        return Squircle.Paint(width, height, dc =>
+        {
+            dc.DrawRectangle(fill, null, new Rect(0, 0, width, height));
+            dc.DrawText(label, new Point((width - label.Width) / 2, (height - label.Height) / 2));
+        });
     }
 
     record Style(string Fill, string Stroke, double StrokeWidth, FillRule FillRule, double Opacity);
@@ -423,4 +476,60 @@ static class FlagSvg
             return p;
         }
     }
+}
+
+/// <summary>
+/// The squircle every flag is cut to: a superellipse |x/a|ⁿ + |y/b|ⁿ = 1 filling the box, which reads softer
+/// and rounder than a rounded rectangle at icon size. Geometry is in device pixels and cached per size.
+/// </summary>
+static class Squircle
+{
+    const double Exponent = 4.6;
+    const int Steps = 96;
+
+    // A 2px pen centred on the outline, clipped to the inside, leaves a 1px rim: enough to keep white fields
+    // (Japan, Finland) from melting into the dark UI, without drawing an outline box around the flag.
+    static readonly Pen Rim = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)), 2) { LineJoin = PenLineJoin.Round });
+
+    static readonly Dictionary<(int, int), Geometry> Shapes = new();
+
+    public static Geometry Get(int width, int height)
+    {
+        if (Shapes.TryGetValue((width, height), out var shape)) return shape;
+        double a = width / 2.0, b = height / 2.0;
+        var points = new PointCollection(Steps - 1);
+        Point start = default;
+        for (var i = 0; i < Steps; i++)
+        {
+            var t = 2 * Math.PI * i / Steps;
+            double c = Math.Cos(t), s = Math.Sin(t);
+            var p = new Point(a + Math.Sign(c) * Math.Pow(Math.Abs(c), 2 / Exponent) * a,
+                              b + Math.Sign(s) * Math.Pow(Math.Abs(s), 2 / Exponent) * b);
+            if (i == 0) start = p; else points.Add(p);
+        }
+        var figure = new PathFigure(start, [new PolyLineSegment(points, true)], closed: true);
+        var geometry = new PathGeometry([figure]);
+        geometry.Freeze();
+        return Shapes[(width, height)] = geometry;
+    }
+
+    /// <summary>Runs <paramref name="draw"/> clipped to the squircle, adds the rim, and returns the frozen bitmap.</summary>
+    public static BitmapSource Paint(int width, int height, Action<DrawingContext> draw)
+    {
+        var shape = Get(width, height);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.PushClip(shape);
+            draw(dc);
+            dc.DrawGeometry(null, Rim, shape);
+            dc.Pop();
+        }
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    static Pen Frozen(Pen pen) { pen.Freeze(); return pen; }
 }

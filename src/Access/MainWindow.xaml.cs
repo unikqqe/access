@@ -33,6 +33,22 @@ public partial class MainWindow : Window
         Closed += (_, _) => _tray.Dispose();
     }
 
+#if DEBUG
+    /// <summary>
+    /// Debug UI preview (Views/UiPreview.cs): the real window and view model, but no tray icon, no stored
+    /// session and no tunnel, so it can run beside an installed Access without touching it.
+    /// </summary>
+    internal MainWindow(bool preview)
+    {
+        InitializeComponent();
+        DataContext = _vm;
+        SourceInitialized += (_, _) => App.UseDarkTitleBar(this);
+        _tray = null!;
+    }
+
+    internal MainViewModel ViewModel => _vm;
+#endif
+
     string TrayToolTip() => $"Access — {_vm.StatusTitle}";
 
     /// <summary>Brings the window back from the tray (or from behind other windows).</summary>
