@@ -1,7 +1,7 @@
 <h1 align="center">Access</h1>
 
 <p align="center">
-  Route your <b>whole PC</b> through Windscribe's HTTPS proxy servers, even on networks that block VPN protocols.
+  An unofficial Windscribe client for Windows, built for networks that block standard VPN connections.
 </p>
 
 <p align="center">
@@ -21,9 +21,6 @@
 </h3>
 
 ![Access connected to a server, with the status card and the server list](docs/screenshots/connected.png)
-
-> [!NOTE]
-> Access is a vibecoded prototype intended purely for personal use. Please report issues and I'll try fixing them.
 
 ## Why Access?
 
