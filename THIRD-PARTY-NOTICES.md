@@ -25,7 +25,7 @@ Access is an independent project. It is not affiliated with or endorsed by sing-
 
 ## Geist fonts
 
-The interface uses Geist and Geist Mono, embedded from `src/Access/Assets/Fonts/`.
+The interface uses Geist (Light, Regular, Medium and SemiBold), embedded from `src/Access/Assets/Fonts/`.
 
 - Version: 1.9.2 (npm package `geist`)
 - License: SIL Open Font License 1.1. The full text is in

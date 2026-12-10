@@ -36,8 +36,11 @@ Use it if the extension works for you, the desktop app doesn't, and you need mor
 
 The README has the basic steps. A few details:
 
-- **Server list:** ping times are measured automatically. The refresh icon measures them again, and the sort buttons order the list by **Ping** (fastest first), **A-Z**, **Z-A** or **Default** (Windscribe's own order). Clicking a country picks its fastest city.
-- **Switching servers while connected:** pick another server in the list and press **Switch**. The tunnel stays up the whole time. Your traffic stays on the current server until the new one answers, then moves over, so nothing goes out over your normal connection in between. If the new server doesn't answer, you stay where you were.
+- **Server wheel:** click the server pill to open it. Countries and cities are listed A to Z with their ping times on the right; a country shows its fastest city's ping. Turn the wheel by scrolling, dragging (a flick coasts), the arrow keys, Page Up/Down or Home/End, or type the first letters of a name to jump to it. Clicking a row away from the middle turns it to the middle; clicking the middle row, or pressing Enter, opens that country's cities or picks that city. Esc or the back arrow goes back a level. Pings are measured when you sign in and again when the wheel opens if they're over a minute old; the refresh icon in the wheel's header measures them now. Picking a server doesn't connect: press **Connect** (or **Switch**) for that.
+- **Top bar:** from the left, **Troubleshoot** (pulse icon), **Reset network** (circular arrows), the light/dark toggle, **Sign out** and your account (your initial).
+- **Account:** shows your plan, the data used this month (with a bar unless your plan is unlimited), the data used this session, and the app version.
+- **Appearance:** Access follows Windows' light or dark app mode until you choose one with the sun/moon toggle or under **Account → Appearance** (System, Light or Dark). The choice is kept in `%APPDATA%\Access\settings.json`.
+- **Switching servers while connected:** pick another server on the wheel and press **Switch**. The tunnel stays up the whole time. Your traffic stays on the current server until the new one answers, then moves over, so nothing goes out over your normal connection in between. If the new server doesn't answer, you stay where you were.
 - **Edge:** turn off the Windscribe extension in Edge while connected, or Edge goes through two proxies. The app warns you if it sees this.
 - **Closing the window:** Access keeps running in the notification area (the **Show hidden icons** arrow on the taskbar), so the connection stays up and supervised. Click the icon to bring the window back. To exit, right-click the icon and choose **Quit**.
 - **Quitting while connected:** Access asks whether to keep the tunnel running. If you keep it, reopen Access later to disconnect. Closing the window doesn't quit; it only hides the window.
@@ -60,7 +63,7 @@ The README has the basic steps. A few details:
 - **"Windscribe desktop app is running":** quit the Windscribe desktop app first, because its firewall would block this tunnel.
 - **Anything else:** click **Troubleshoot** in the top bar, or **Show details** on an error.
 
-The **Troubleshoot** panel has three tabs. **Open log folder** opens `%APPDATA%\Access`.
+The **Troubleshoot** sheet slides up over the window (drag its handle down or press Esc to close it) and has three tabs. **Open log folder** opens `%APPDATA%\Access`.
 
 | Tab | What it shows |
 | --- | --- |
