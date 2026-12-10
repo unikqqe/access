@@ -1,0 +1,86 @@
+<UserControl x:Class="Access.Views.Screens.TroubleshootView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Access.Views">
+    <!-- A sheet that slides up over the main screen: the activity log, the engine logs and a diagnostics
+         report, with Copy diagnostics (secrets removed) for bug reports. -->
+    <UserControl.Resources>
+        <Style x:Key="LogBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Style.Resources>
+                <!-- the square where both scrollbars meet -->
+                <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="Transparent"/>
+            </Style.Resources>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceMuted}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+            <Setter Property="Padding" Value="12,10,2,2"/>
+            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="TextWrapping" Value="NoWrap"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{DynamicResource Card}" CornerRadius="26,26,0,0" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
+        <DockPanel Margin="16,0,16,14">
+            <!-- grabber: drag down to close -->
+            <Border DockPanel.Dock="Top" x:Name="Grabber" Height="22" Background="Transparent" Cursor="SizeNS"
+                    MouseLeftButtonDown="Grabber_Down" MouseMove="Grabber_Move" MouseLeftButtonUp="Grabber_Up">
+                <Border Width="36" Height="4" CornerRadius="2" Background="{DynamicResource Track}" VerticalAlignment="Center"/>
+            </Border>
+
+            <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
+                <TextBlock Text="Troubleshoot" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Style="{StaticResource IconBtn}" Command="{Binding RefreshTroubleshootCommand}" ToolTip="Refresh">
+                        <Path Style="{StaticResource Icon}" Data="{StaticResource IcoRefresh}"/>
+                    </Button>
+                    <Button Style="{StaticResource IconBtn}" Margin="2,0,0,0" Click="Close_Click" ToolTip="Close">
+                        <Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <Border DockPanel.Dock="Top" Style="{StaticResource Segmented}" Margin="0,0,0,10">
+                <Grid v:Segmented.Pill="{Binding ElementName=tabPill}">
+                    <Border x:Name="tabPill" Style="{StaticResource SegPill}"/>
+                    <UniformGrid Rows="1">
+                        <RadioButton Content="Activity" Style="{StaticResource SegItem}" GroupName="ts"
+                                     IsChecked="{Binding TroubleshootTab, Converter={StaticResource IntEquals}, ConverterParameter=0}"/>
+                        <RadioButton Content="Engine log" Style="{StaticResource SegItem}" GroupName="ts"
+                                     IsChecked="{Binding TroubleshootTab, Converter={StaticResource IntEquals}, ConverterParameter=1}"/>
+                        <RadioButton Content="Diagnostics" Style="{StaticResource SegItem}" GroupName="ts"
+                                     IsChecked="{Binding TroubleshootTab, Converter={StaticResource IntEquals}, ConverterParameter=2}"/>
+                    </UniformGrid>
+                </Grid>
+            </Border>
+
+            <UniformGrid DockPanel.Dock="Bottom" Rows="1" Margin="0,10,0,0">
+                <Button v:Look.Size="Sm" Command="{Binding OpenLogFolderCommand}" Margin="0,0,5,0"
+                        ToolTip="Opens %APPDATA%\Access (access.log, and run\sing-box.log for the engine).">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource Icon}" Data="{StaticResource IcoFolder}" Margin="0,0,7,0"/>
+                        <TextBlock Text="Open log folder" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource Primary}" v:Look.Size="Sm" Command="{Binding CopyDiagnosticsCommand}" Margin="5,0,0,0"
+                        ToolTip="Copies a report for bug reports. Passwords, session tokens and proxy credentials are removed.">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource Icon}" Data="{StaticResource IcoCopy}" Margin="0,0,7,0"/>
+                        <TextBlock Text="Copy diagnostics" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
+
+            <Grid>
+                <TextBox Style="{StaticResource LogBox}" Text="{Binding LogText, Mode=OneWay}" TextChanged="LogBox_TextChanged"
+                         Visibility="{Binding TroubleshootTab, Converter={StaticResource VisibleIf}, ConverterParameter=tab0}"/>
+                <TextBox Style="{StaticResource LogBox}" Text="{Binding EngineLogText, Mode=OneWay}" TextChanged="LogBox_TextChanged"
+                         Visibility="{Binding TroubleshootTab, Converter={StaticResource VisibleIf}, ConverterParameter=tab1}"/>
+                <TextBox Style="{StaticResource LogBox}" Text="{Binding DiagnosticsText, Mode=OneWay}"
+                         Visibility="{Binding TroubleshootTab, Converter={StaticResource VisibleIf}, ConverterParameter=tab2}"/>
+            </Grid>
+        </DockPanel>
+    </Border>
+</UserControl>

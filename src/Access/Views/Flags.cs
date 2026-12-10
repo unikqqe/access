@@ -18,8 +18,16 @@ namespace Access.Views;
 /// </summary>
 public sealed class FlagIcon : Image
 {
-    // The box (in DIPs) every flag fills: 4:3.
-    public const double BoxWidth = 20, BoxHeight = 15;
+    // The default box (in DIPs) a flag fills: 4:3. BoxWidth / BoxHeight change it per use.
+    public const double DefaultWidth = 20, DefaultHeight = 15;
+
+    public static readonly DependencyProperty BoxWidthProperty = DependencyProperty.Register(
+        nameof(BoxWidth), typeof(double), typeof(FlagIcon), new PropertyMetadata(DefaultWidth, (d, _) => ((FlagIcon)d).Refresh()));
+    public static readonly DependencyProperty BoxHeightProperty = DependencyProperty.Register(
+        nameof(BoxHeight), typeof(double), typeof(FlagIcon), new PropertyMetadata(DefaultHeight, (d, _) => ((FlagIcon)d).Refresh()));
+
+    public double BoxWidth { get => (double)GetValue(BoxWidthProperty); set => SetValue(BoxWidthProperty, value); }
+    public double BoxHeight { get => (double)GetValue(BoxHeightProperty); set => SetValue(BoxHeightProperty, value); }
 
     public static readonly DependencyProperty CodeProperty = DependencyProperty.Register(
         nameof(Code), typeof(string), typeof(FlagIcon), new PropertyMetadata(null, (d, _) => ((FlagIcon)d).Refresh()));
@@ -31,7 +39,7 @@ public sealed class FlagIcon : Image
     }
 
     static readonly Dictionary<string, FlagSvg.Flag?> Originals = new();
-    static readonly Dictionary<(string, int, int), BitmapSource> Sized = new();
+    static readonly Dictionary<(string, int, int, bool), BitmapSource> Sized = new();
 
     // Wide flags whose emblem sits at the hoist: crop from the left edge instead of the centre,
     // so the canton / triangle / band that identifies them stays in the squircle.
@@ -45,10 +53,11 @@ public sealed class FlagIcon : Image
     {
         Stretch = Stretch.Fill;
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
-        Width = BoxWidth;
-        Height = BoxHeight;
-        // The monitor's DPI is only certain once the element is in a window.
-        Loaded += (_, _) => Refresh();
+        Width = DefaultWidth;
+        Height = DefaultHeight;
+        // The monitor's DPI is only certain once the element is in a window. The rim colour follows the theme.
+        Loaded += (_, _) => { Refresh(); ThemeManager.Changed += Refresh; };
+        Unloaded += (_, _) => ThemeManager.Changed -= Refresh;
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -72,11 +81,12 @@ public sealed class FlagIcon : Image
     public static BitmapSource Render(string code, int width, int height)
     {
         code = Normalize(code);
-        if (Sized.TryGetValue((code, width, height), out var bitmap)) return bitmap;
+        var key = (code, width, height, Squircle.Dark);
+        if (Sized.TryGetValue(key, out var bitmap)) return bitmap;
         bitmap = Original(code) is { } flag
             ? flag.Render(width, height, HoistCrop.Contains(code) ? 0 : 0.5, contain: flag.Width < flag.Height)
             : FlagSvg.RenderBadge(code.ToUpperInvariant(), width, height);
-        return Sized[(code, width, height)] = bitmap;
+        return Sized[key] = bitmap;
     }
 
     static string Normalize(string code)
@@ -156,10 +166,10 @@ static class FlagSvg
     {
         var fill = Application.Current?.TryFindResource("SurfaceMuted") as Brush ?? new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x24));
         var ink = Application.Current?.TryFindResource("Muted") as Brush ?? new SolidColorBrush(Color.FromRgb(0x8C, 0x8C, 0x8C));
-        var family = Application.Current?.TryFindResource("Mono") as FontFamily ?? new FontFamily("Consolas");
+        var family = Application.Current?.TryFindResource("Sans") as FontFamily ?? new FontFamily("Segoe UI");
         var label = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             new Typeface(family, FontStyles.Normal, FontWeights.Medium, FontStretches.Normal),
-            7.5 * height / FlagIcon.BoxHeight, ink, 1.0);
+            7.5 * height / FlagIcon.DefaultHeight, ink, 1.0);
         return Squircle.Paint(width, height, dc =>
         {
             dc.DrawRectangle(fill, null, new Rect(0, 0, width, height));
@@ -488,8 +498,14 @@ static class Squircle
     const int Steps = 96;
 
     // A 2px pen centred on the outline, clipped to the inside, leaves a 1px rim: enough to keep white fields
-    // (Japan, Finland) from melting into the dark UI, without drawing an outline box around the flag.
-    static readonly Pen Rim = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)), 2) { LineJoin = PenLineJoin.Round });
+    // (Japan, Finland) from melting into the background, without drawing an outline box around the flag.
+    // Light on the dark theme, dark on the light one.
+    static readonly Pen DarkRim = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)), 2) { LineJoin = PenLineJoin.Round });
+    static readonly Pen LightRim = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x1C, 0x00, 0x00, 0x00)), 2) { LineJoin = PenLineJoin.Round });
+    static Pen Rim => Dark ? DarkRim : LightRim;
+
+    /// <summary>Set by ThemeManager: which rim new flag bitmaps get.</summary>
+    public static bool Dark { get; set; } = true;
 
     static readonly Dictionary<(int, int), Geometry> Shapes = new();
 

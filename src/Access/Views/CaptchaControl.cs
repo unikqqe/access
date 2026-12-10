@@ -20,9 +20,9 @@ public sealed class CaptchaControl : Border
     readonly Canvas _canvas = new() { ClipToBounds = true };
     readonly Image _bg = new() { Stretch = Stretch.Fill };
     readonly Image _piece = new() { Stretch = Stretch.Fill, Cursor = Cursors.Hand };
-    readonly Border _track = new() { Height = 26, CornerRadius = new CornerRadius(13), Background = Token("SurfaceMuted") };
-    readonly Rectangle _fill = new() { Height = 24, RadiusX = 12, RadiusY = 12, Fill = Token("Text"), HorizontalAlignment = HorizontalAlignment.Left };
-    readonly Ellipse _knob = new() { Width = 32, Height = 32, Fill = Token("Text"), Cursor = Cursors.Hand };
+    readonly Border _track = new() { Height = 26, CornerRadius = new CornerRadius(13) };
+    readonly Rectangle _fill = new() { Height = 24, RadiusX = 12, RadiusY = 12, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly Ellipse _knob = new() { Width = 32, Height = 32, Cursor = Cursors.Hand };
     readonly Canvas _trackCanvas = new() { Height = 32 };
     readonly List<int> _xs = new(), _ys = new();
     double _scale = 1, _pieceWidth, _offset, _grab;
@@ -36,13 +36,20 @@ public sealed class CaptchaControl : Border
     /// <summary>(solution, trail)</summary>
     public event Action<int, CaptchaTrail>? Completed;
 
-    /// <summary>A colour from the app palette (App.xaml).</summary>
-    static Brush Token(string key) => Application.Current?.TryFindResource(key) as Brush ?? Brushes.Gray;
+    /// <summary>Paints <paramref name="property"/> with a palette token, following theme changes (Themes/*.xaml).</summary>
+    static T Themed<T>(T element, DependencyProperty property, string key) where T : FrameworkElement
+    {
+        element.SetResourceReference(property, key);
+        return element;
+    }
 
     public CaptchaControl()
     {
         var stack = new StackPanel { Width = DisplayWidth };
-        stack.Children.Add(new TextBlock { Text = "Slide the puzzle piece into place", Foreground = Token("Text"), Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Center });
+        Themed(_track, Border.BackgroundProperty, "SurfaceMuted");
+        Themed(_fill, Shape.FillProperty, "Text");
+        Themed(_knob, Shape.FillProperty, "Text");
+        stack.Children.Add(Themed(new TextBlock { Text = "Slide the puzzle piece into place", Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Center }, TextBlock.ForegroundProperty, "Text"));
         _canvas.Children.Add(_bg);
         _canvas.Children.Add(_piece);
         var imgBorder = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = _canvas };
@@ -50,7 +57,7 @@ public sealed class CaptchaControl : Border
 
         var trackGrid = new Grid { Margin = new Thickness(0, 14, 0, 0) };
         trackGrid.Children.Add(_track);
-        _track.Child = new TextBlock { Text = "drag →", Foreground = Token("Muted"), FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        _track.Child = Themed(new TextBlock { Text = "drag →", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, TextBlock.ForegroundProperty, "Muted");
         _trackCanvas.Children.Add(_fill);
         _trackCanvas.Children.Add(_knob);
         Canvas.SetTop(_fill, 4); Canvas.SetTop(_knob, 0);

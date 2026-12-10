@@ -18,7 +18,7 @@ public sealed class MainViewModel : Observable, IDisposable
     readonly WindscribeApi _api = new(domainCachePath: Path.Combine(AppPaths.DataDir, "api-domain.txt"));
     readonly SecretStore _secrets = new();
     readonly TunnelController _tunnel;
-    readonly string _settingsPath = Path.Combine(AppPaths.DataDir, "settings.json");
+    static readonly string SettingsPath = Path.Combine(AppPaths.DataDir, "settings.json");
 
     StoredSecrets? _stored;
     SessionInfo? _session;
@@ -40,7 +40,7 @@ public sealed class MainViewModel : Observable, IDisposable
 
     public bool SignedIn { get => _signedIn; set => Set(ref _signedIn, value); }
     public bool Busy { get => _busy; set => Set(ref _busy, value); }
-    public string Username { get => _username; set => Set(ref _username, value); }
+    public string Username { get => _username; set { if (Set(ref _username, value)) OnPropertyChanged(nameof(Initial)); } }
     public string SignInError { get => _signInError; set => Set(ref _signInError, value); }
     public CaptchaChallenge? Captcha { get => _captcha; set { Set(ref _captcha, value); OnPropertyChanged(nameof(CaptchaVisible)); } }
     public bool CaptchaVisible => Captcha != null;
@@ -59,6 +59,7 @@ public sealed class MainViewModel : Observable, IDisposable
             OnPropertyChanged(nameof(ServerCountry));
             OnPropertyChanged(nameof(ServerText));
             OnPropertyChanged(nameof(ShowSwitch));
+            OnPropertyChanged(nameof(Subtitle));
         }
     }
     public string StatusTitle => Status switch
@@ -87,11 +88,31 @@ public sealed class MainViewModel : Observable, IDisposable
         _ => 0,
     };
     const string IdleText = "Pick a server and connect to send every app on this PC through Windscribe.";
-    public string StatusText { get => _statusText; set => Set(ref _statusText, value); }
-    public string ExitText { get => _exitText; set => Set(ref _exitText, value); }
+    public string StatusText { get => _statusText; set { if (Set(ref _statusText, value)) OnPropertyChanged(nameof(Subtitle)); } }
+    public string ExitText { get => _exitText; set { if (Set(ref _exitText, value)) OnPropertyChanged(nameof(Subtitle)); } }
     public string UpText { get => _upText; set => Set(ref _upText, value); }
     public string DownText { get => _downText; set => Set(ref _downText, value); }
     public string AccountText { get => _accountText; set => Set(ref _accountText, value); }
+
+    // ----- compact main screen and info screen -----
+    string _upRate = "", _downRate = "", _sessionDown = "—", _sessionUp = "—", _planText = "", _usageText = "", _usageDetail = "";
+    double _usageFraction;
+    bool _usageUnlimited, _usageKnown;
+    /// <summary>The line under the status title: where traffic exits while connected, otherwise what's going on.</summary>
+    public string Subtitle => IsActive && ExitText.Length > 0 ? ExitText : StatusText;
+    public string UpRate { get => _upRate; set => Set(ref _upRate, value); }
+    public string DownRate { get => _downRate; set => Set(ref _downRate, value); }
+    public string SessionDown { get => _sessionDown; set => Set(ref _sessionDown, value); }
+    public string SessionUp { get => _sessionUp; set => Set(ref _sessionUp, value); }
+    public string Initial => Username.Trim() is { Length: > 0 } u ? char.ToUpperInvariant(u[0]).ToString() : "?";
+    public string PlanText { get => _planText; set => Set(ref _planText, value); }
+    /// <summary>"4.21 GB of 10 GB" (or "4.21 GB used" when unlimited).</summary>
+    public string UsageText { get => _usageText; set => Set(ref _usageText, value); }
+    public string UsageDetail { get => _usageDetail; set => Set(ref _usageDetail, value); }
+    /// <summary>0..1 of the monthly allowance (0 when unlimited or unknown).</summary>
+    public double UsageFraction { get => _usageFraction; set => Set(ref _usageFraction, value); }
+    public bool UsageUnlimited { get => _usageUnlimited; set => Set(ref _usageUnlimited, value); }
+    public bool UsageKnown { get => _usageKnown; set => Set(ref _usageKnown, value); }
     public bool EdgeWarning { get => _edgeWarning; set => Set(ref _edgeWarning, value); }
     public string Banner { get => _banner; set { if (Set(ref _banner, value) && value.Length == 0) BannerIsError = false; } }
     public bool BannerIsError { get => _bannerIsError; set => Set(ref _bannerIsError, value); }
@@ -138,10 +159,42 @@ public sealed class MainViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>Picks a server from the picker. It doesn't connect: Connect (or Switch, while connected) does.</summary>
+    public void SelectServer(DataCenterItem dc)
+    {
+        Selected = dc;
+        SaveSelection(dc.Model.Id);
+    }
+
+    /// <summary>The city a country starts on: the one already picked there, else the fastest.</summary>
+    public static DataCenterItem StartingCity(LocationItem loc, DataCenterItem? selected) =>
+        selected != null && selected.Parent == loc ? selected : loc.DataCenters.OrderBy(d => d.PingMs ?? int.MaxValue).ThenBy(d => d.Name).First();
+
+    DateTime _pingsMeasured = DateTime.MinValue;
+    /// <summary>Debug UI preview: sample data only, never touch the network.</summary>
+    internal bool PreviewMode { get => _previewMode; set { _previewMode = value; if (value) SettingsReadOnly = true; } }
+    bool _previewMode;
+    bool _measuringPings;
+
+    /// <summary>Re-measures latency when the picker opens, if the numbers are over a minute old.</summary>
+    public void RefreshPingsIfStale()
+    {
+        if (PreviewMode) return;
+        if (!_measuringPings && Locations.Count > 0 && DateTime.UtcNow - _pingsMeasured > TimeSpan.FromSeconds(60)) _ = MeasurePingsAsync();
+    }
+
     // Server the tunnel is using (or bringing up). The controller knows it once its engines are up (and
     // after a reattach or a server switch); while connecting, it's the one ConnectAsync was given.
     ConnectTarget? _activeTarget;
     ConnectTarget? ActiveTarget => IsActive ? _tunnel.CurrentTarget ?? _activeTarget : null;
+#if DEBUG
+    /// <summary>Debug UI preview: pretend the tunnel runs on the picked server, so Switch only shows for another one.</summary>
+    internal void UseSelectedAsActiveForPreview()
+    {
+        _activeTarget = Selected is { } dc ? TargetFor(dc) : null;
+        OnPropertyChanged(nameof(ShowSwitch));
+    }
+#endif
 
     /// <summary>Connected, and a different server is picked in the list: offer to move the tunnel there.</summary>
     public bool ShowSwitch => IsActive && Status != TunnelStatus.Connecting && Selected != null && Selected.Model.Id != ActiveTarget?.DataCenterId;
@@ -175,11 +228,15 @@ public sealed class MainViewModel : Observable, IDisposable
         _tunnel.Log += AppendLog;
         AppLog.SetRedactor(RedactSecrets);
         AppLog.Changed += () => Ui(() => OnPropertyChanged(nameof(LogText)));
-        _tunnel.StatusChanged += (s, m) => Ui(() => { if (ShowLog) RefreshTroubleshoot(); Status = s; if (m != null) StatusText = m; if (s == TunnelStatus.Connected) _ = RefreshExitAsync(); if (s == TunnelStatus.Disconnected) { _activeTarget = null; ExitText = ""; UpText = DownText = ""; EdgeWarning = false; } });
+        _tunnel.StatusChanged += (s, m) => Ui(() => { if (ShowLog) RefreshTroubleshoot(); Status = s; if (m != null) StatusText = m; if (s == TunnelStatus.Connected) _ = RefreshExitAsync(); if (s == TunnelStatus.Disconnected) { _activeTarget = null; ExitText = ""; UpText = DownText = UpRate = DownRate = ""; EdgeWarning = false; } });
         _tunnel.Traffic += t => Ui(() =>
         {
             UpText = $"↑ {Rate(t.UploadPerSec)}   ({Size(t.UploadTotal)})";
             DownText = $"↓ {Rate(t.DownloadPerSec)}   ({Size(t.DownloadTotal)})";
+            UpRate = Rate(t.UploadPerSec);
+            DownRate = Rate(t.DownloadPerSec);
+            SessionUp = Size(t.UploadTotal);
+            SessionDown = Size(t.DownloadTotal);
         });
         _tunnel.EdgeDoubleProxy += on => Ui(() => EdgeWarning = on);
 
@@ -312,6 +369,7 @@ public sealed class MainViewModel : Observable, IDisposable
         if (_stored != null) await _api.DeleteSessionAsync(_stored.SessionAuthHash);
         _secrets.Clear();
         _stored = null; _session = null;
+        Selected = null;
         Locations.Clear();
         SignedIn = false;
         AppendLog("Signed out.");
@@ -419,6 +477,14 @@ public sealed class MainViewModel : Observable, IDisposable
 
     async Task MeasurePingsAsync()
     {
+        if (_measuringPings) return;
+        _measuringPings = true;
+        try { await MeasureAllAsync(); }
+        finally { _measuringPings = false; _pingsMeasured = DateTime.UtcNow; }
+    }
+
+    async Task MeasureAllAsync()
+    {
         var all = Locations.SelectMany(l => l.DataCenters).ToList();
         foreach (var d in all) d.Measuring = true;
         using var gate = new SemaphoreSlim(16);
@@ -459,6 +525,21 @@ public sealed class MainViewModel : Observable, IDisposable
     void UpdateAccountText()
     {
         if (_session == null) return;
+        PlanText = _session.Unlimited ? "Pro · unlimited" : _session.IsPremium ? "Pro" : "Free";
+        UsageKnown = _session.TrafficUsed >= 0;
+        UsageUnlimited = _session.Unlimited;
+        if (_session.Unlimited)
+        {
+            UsageFraction = 0;
+            UsageText = Size(_session.TrafficUsed) + " used";
+            UsageDetail = "No monthly limit";
+        }
+        else
+        {
+            UsageFraction = _session.TrafficMax > 0 ? Math.Clamp((double)_session.TrafficUsed / _session.TrafficMax, 0, 1) : 0;
+            UsageText = $"{Size(_session.TrafficUsed)} of {Size(_session.TrafficMax)}";
+            UsageDetail = _session.TrafficMax > 0 ? $"{Size(Math.Max(0, _session.TrafficMax - _session.TrafficUsed))} left this month" : "";
+        }
         AccountText = _session.Unlimited
             ? $"{_session.Username} · Pro · {Size(_session.TrafficUsed)} used this month (unlimited)"
             : $"{_session.Username} · {(_session.IsPremium ? "Pro" : "Free")} · {Size(_session.TrafficUsed)} of {Size(_session.TrafficMax)} used this month";
@@ -477,25 +558,30 @@ public sealed class MainViewModel : Observable, IDisposable
 
     void SaveSelection(int id) => SaveSetting("lastDataCenter", id);
 
-    Dictionary<string, int> ReadSettings()
+    /// <summary>settings.json: a flat map of small integers (sortMode, lastDataCenter, theme).</summary>
+    public static Dictionary<string, int> ReadSettings()
     {
         try
         {
-            if (File.Exists(_settingsPath))
-                return JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(_settingsPath)) ?? new();
+            if (File.Exists(SettingsPath))
+                return JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(SettingsPath)) ?? new();
         }
         catch { }
         return new();
     }
 
-    void SaveSetting(string key, int value)
+    /// <summary>Debug previews: never write the real settings file.</summary>
+    internal static bool SettingsReadOnly { get; set; }
+
+    public static void SaveSetting(string key, int value)
     {
+        if (SettingsReadOnly) return;
         try
         {
             var settings = ReadSettings();
             settings[key] = value;
             Directory.CreateDirectory(AppPaths.DataDir);
-            File.WriteAllText(_settingsPath, JsonSerializer.Serialize(settings));
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(settings));
         }
         catch { }
     }

@@ -1,0 +1,42 @@
+<!-- Dark palette. Keys are shared with the other theme; ThemeManager swaps the whole dictionary. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Color x:Key="CardColor">#161616</Color>
+    <Color x:Key="BgColor">#141414</Color>
+    <Color x:Key="SurfaceColor">#1D1D1D</Color>
+    <Color x:Key="SurfaceMutedColor">#252525</Color>
+    <Color x:Key="BorderColor">#2B2B2B</Color>
+    <Color x:Key="BorderStrongColor">#484848</Color>
+    <Color x:Key="TrackColor">#353535</Color>
+    <Color x:Key="TextColor">#F2F2F2</Color>
+    <Color x:Key="TextSecondaryColor">#B4B4B4</Color>
+    <Color x:Key="MutedColor">#8C8C8C</Color>
+    <Color x:Key="DangerColor">#F0738F</Color>
+    <Color x:Key="OkColor">#55D69F</Color>
+    <Color x:Key="WarnColor">#F2BD68</Color>
+    <Color x:Key="InfoColor">#7CC4F0</Color>
+    <Color x:Key="TickColor">#73FFFFFF</Color>
+    <Color x:Key="HairlineColor">#24FFFFFF</Color>
+    <Color x:Key="ShadowColor">#99000000</Color>
+    <Color x:Key="ScrimColor">#80000000</Color>
+
+    <SolidColorBrush x:Key="Card" Color="{StaticResource CardColor}"/>
+    <SolidColorBrush x:Key="Bg" Color="{StaticResource BgColor}"/>
+    <SolidColorBrush x:Key="Surface" Color="{StaticResource SurfaceColor}"/>
+    <SolidColorBrush x:Key="SurfaceMuted" Color="{StaticResource SurfaceMutedColor}"/>
+    <SolidColorBrush x:Key="Border" Color="{StaticResource BorderColor}"/>
+    <SolidColorBrush x:Key="BorderStrong" Color="{StaticResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="Track" Color="{StaticResource TrackColor}"/>
+    <SolidColorBrush x:Key="Text" Color="{StaticResource TextColor}"/>
+    <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}"/>
+    <SolidColorBrush x:Key="Muted" Color="{StaticResource MutedColor}"/>
+    <SolidColorBrush x:Key="Danger" Color="{StaticResource DangerColor}"/>
+    <SolidColorBrush x:Key="Ok" Color="{StaticResource OkColor}"/>
+    <SolidColorBrush x:Key="Warn" Color="{StaticResource WarnColor}"/>
+    <SolidColorBrush x:Key="Info" Color="{StaticResource InfoColor}"/>
+    <SolidColorBrush x:Key="Tick" Color="{StaticResource TickColor}"/>
+    <SolidColorBrush x:Key="Hairline" Color="{StaticResource HairlineColor}"/>
+    <SolidColorBrush x:Key="Scrim" Color="{StaticResource ScrimColor}"/>
+    <!-- Primary button hover: a light wash of the page colour over the solid fill -->
+    <SolidColorBrush x:Key="PrimaryHover" Color="#17141414"/>
+</ResourceDictionary>

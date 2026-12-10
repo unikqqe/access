@@ -1,7 +1,6 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Interop;
 using System.Windows.Threading;
 using Access.Diagnostics;
 
@@ -25,6 +24,10 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        Views.SpringClock.UseDisplayRefreshRate();
+        Views.ThemeManager.Initialize(
+            ViewModels.MainViewModel.ReadSettings().TryGetValue("theme", out var theme) && Enum.IsDefined(typeof(Views.ThemeMode), theme)
+                ? (Views.ThemeMode)theme : Views.ThemeMode.System);
 #if DEBUG
         // Dev aid: render every flag to one PNG and exit (see Views/FlagSheet.cs).
         if (e.Args is ["--flag-sheet", var sheetPath])
@@ -34,6 +37,10 @@ public partial class App : Application
             return;
         }
         // Dev aid: screenshot the window's states with sample data, beside a running Access (Views/UiPreview.cs).
+        // Dev aid: the window with sample data, on screen, to try the motion without signing in.
+        if (e.Args is ["--ui-demo"]) { Views.UiPreview.Demo(); return; }
+        // Dev aid: play every transition on screen and write frame timings (Views/UiPreview.cs).
+        if (e.Args is ["--ui-bench", var benchFile]) { Views.UiPreview.Bench(benchFile); return; }
         if (e.Args is ["--ui-preview", var previewFolder])
         {
             Views.UiPreview.Run(previewFolder);
@@ -91,24 +98,6 @@ public partial class App : Application
             $"Details were saved to {AppLog.FilePath}. Open Troubleshoot → Copy diagnostics to share them.",
             "Access", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
-
-    /// <summary>Asks Windows 10 (20H1+) / 11 to draw the title bar dark (the page colour on Windows 11) to match the window.</summary>
-    public static void UseDarkTitleBar(Window w)
-    {
-        try
-        {
-            var hwnd = new WindowInteropHelper(w).Handle;
-            int on = 1;
-            if (DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int)) != 0)   // DWMWA_USE_IMMERSIVE_DARK_MODE
-                DwmSetWindowAttribute(hwnd, 19, ref on, sizeof(int));        // pre-20H1 value
-            int page = 0x141414;                                             // COLORREF of Bg (#141414)
-            DwmSetWindowAttribute(hwnd, 35, ref page, sizeof(int));          // DWMWA_CAPTION_COLOR (Windows 11)
-        }
-        catch { /* cosmetic only */ }
-    }
-
-    [DllImport("dwmapi.dll")]
-    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
     const int ASFW_ANY = -1;
 

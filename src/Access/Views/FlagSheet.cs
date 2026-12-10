@@ -22,13 +22,13 @@ static class FlagSheet
         double y = pad, sheetWidth = 0;
         var bg = Application.Current.TryFindResource("Bg") as Brush ?? Brushes.Black;
         var ink = Application.Current.TryFindResource("Muted") as Brush ?? Brushes.Gray;
-        var mono = Application.Current.TryFindResource("Mono") as FontFamily ?? new FontFamily("Consolas");
+        var mono = Application.Current.TryFindResource("Sans") as FontFamily ?? new FontFamily("Segoe UI");
         var typeface = new Typeface(mono, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
         var draws = new List<Action<DrawingContext>>();
         foreach (var scale in scales)
         {
-            int w = (int)Math.Round(FlagIcon.BoxWidth * scale), h = (int)Math.Round(FlagIcon.BoxHeight * scale);
+            int w = (int)Math.Round(FlagIcon.DefaultWidth * scale), h = (int)Math.Round(FlagIcon.DefaultHeight * scale);
             var cellW = Math.Max(w, 26) + gap;
             var cellH = h + label + gap;
             var top = y;
